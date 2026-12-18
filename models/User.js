@@ -4,23 +4,21 @@ const bcrypt = require("bcryptjs");
 const SALT_ROUNDS = 12;
 
 const User = {
-  create(email, plainPassword, role = "abonne") {
+  async create(email, plainPassword, role = "abonne") {
     const hash = bcrypt.hashSync(plainPassword, SALT_ROUNDS);
-    const stmt = db.prepare(
-      "INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)"
+    const row = await db.get(
+      "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id",
+      [email.toLowerCase().trim(), hash, role]
     );
-    const info = stmt.run(email.toLowerCase().trim(), hash, role);
-    return User.findById(info.lastInsertRowid);
+    return User.findById(row.id);
   },
 
-  findByEmail(email) {
-    return db
-      .prepare("SELECT * FROM users WHERE email = ?")
-      .get(email.toLowerCase().trim());
+  async findByEmail(email) {
+    return db.get("SELECT * FROM users WHERE email = $1", [email.toLowerCase().trim()]);
   },
 
-  findById(id) {
-    return db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+  async findById(id) {
+    return db.get("SELECT * FROM users WHERE id = $1", [id]);
   },
 
   verifyPassword(user, plainPassword) {

@@ -7,10 +7,6 @@ const rateLimit = require("express-rate-limit");
 const { initSchema } = require("./db/init");
 const apiV1 = require("./routes/api-v1");
 
-// Applique le schema a chaque demarrage (idempotent): necessaire sur un palier gratuit
-// sans acces Shell, ou le fichier SQLite est recree vide a chaque reveil du service.
-initSchema();
-
 const app = express();
 app.set("trust proxy", 1);
 
@@ -69,7 +65,14 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`API v1 sur http://localhost:${PORT}`));
+  // Applique le schema a chaque demarrage (idempotent, sans jamais effacer de donnees),
+  // puis ouvre le port. Sans base joignable, le service s'arrete avec un message clair.
+  initSchema()
+    .then(() => app.listen(PORT, () => console.log(`API v1 sur http://localhost:${PORT}`)))
+    .catch((err) => {
+      console.error("Impossible d'initialiser la base Postgres:", err.message);
+      process.exit(1);
+    });
 }
 
 module.exports = app;

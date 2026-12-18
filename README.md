@@ -62,21 +62,21 @@ backend est conçu pour ne jamais en avoir besoin :
 
   Sans le bon jeton, cette route refuse systématiquement (testé).
 
-### Limite importante du palier gratuit à connaître
+### Base de données : Postgres
 
-Sur le palier gratuit de Render, le disque du service est **éphémère** : il
-est remis à zéro non seulement à chaque redéploiement, mais aussi **à chaque
-réveil du service après 15 minutes d'inactivité**. Concrètement, la base
-SQLite (comptes, abonnements, coupons) peut disparaître plusieurs fois par
-jour tant que le service reste sur ce palier — ce n'est pas un incident, c'est
-le comportement normal de l'offre gratuite. C'est sans conséquence tant qu'il
-s'agit de tests, puisqu'aucune donnée réelle d'abonné n'existe encore (aucune
-passerelle de paiement n'est branchée). Avant de compter sur des comptes qui
-persistent réellement dans le temps, deux options : passer au palier payant
-Render avec un disque persistant, ou migrer vers une base Postgres managée
-(gratuite chez Render mais qui expire après 30 jours, ou un fournisseur tiers)
-— le schéma de `db/schema.sql` se transpose directement, seul le client
-`better-sqlite3` serait à remplacer par un client Postgres (`pg`).
+Les comptes, abonnements et coupons sont dans une base **Postgres** (variable
+`DATABASE_URL`), et non plus dans un fichier SQLite. Le disque du service
+gratuit Render est remis à zéro à chaque redéploiement et à chaque réveil :
+avec SQLite, les comptes disparaissaient ; avec Postgres, ils restent.
+
+- Sur Render, créer une base Postgres dans la **même région** que le service
+  web, puis copier son « Internal Database URL » dans la variable
+  `DATABASE_URL` du service web.
+- Le schéma se crée tout seul au premier démarrage (`db/schema.sql`,
+  idempotent, n'efface jamais de données).
+- Attention : la base Postgres **gratuite** de Render expire 30 jours après sa
+  création (voir la documentation de Render). Passer à une offre payante avant
+  cette date pour garder les données.
 
 ## Ce qui est réel et testé aujourd'hui
 
@@ -123,9 +123,8 @@ Render avec un disque persistant, ou migrer vers une base Postgres managée
 4. **Choisir une infrastructure d'hébergement pour ce backend.** Ce n'est pas
    un site statique : il faut un service qui exécute du code Node en continu
    avec une base de données persistante. Options courantes : Render, Railway
-   ou Fly.io avec une base Postgres managée (remplacer `better-sqlite3` par
-   un client Postgres, ex. `pg`, à ce moment-là — le schéma SQL de
-   `db/schema.sql` se transpose directement).
+   ou Fly.io avec une base Postgres managée (le backend utilise déjà Postgres
+   via `DATABASE_URL`).
 5. Compléter le `TODO` dans chaque fichier de `services/payments/*.js` avec
    le véritable appel à l'API/SDK officiel du prestataire, une fois ses clés
    en main.

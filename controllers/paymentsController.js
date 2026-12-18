@@ -32,17 +32,22 @@ async function handleWebhook(req, res) {
     return res.status(400).json({ error: "subscriptionId manquant dans le webhook" });
   }
 
-  db.prepare(
+  // Met a jour la transaction la plus recente de cet abonnement chez ce prestataire.
+  await db.query(
     `UPDATE payment_transactions
-     SET statut = ?, reference_prestataire = ?, webhook_verifie = 1
-     WHERE subscription_id = ? AND moyen_paiement = ?
-     ORDER BY id DESC LIMIT 1`
-  ).run(statut === "confirme" ? "confirme" : "echec", referenceTransaction || null, subscriptionId, code);
+     SET statut = $1, reference_prestataire = $2, webhook_verifie = 1
+     WHERE id = (
+       SELECT id FROM payment_transactions
+       WHERE subscription_id = $3 AND moyen_paiement = $4
+       ORDER BY id DESC LIMIT 1
+     )`,
+    [statut === "confirme" ? "confirme" : "echec", referenceTransaction || null, subscriptionId, code]
+  );
 
   if (statut === "confirme") {
-    Subscription.activate(subscriptionId);
+    await Subscription.activate(subscriptionId);
   } else {
-    Subscription.markFailed(subscriptionId);
+    await Subscription.markFailed(subscriptionId);
   }
 
   return res.json({ recu: true });
