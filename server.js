@@ -24,7 +24,10 @@ app.use((req, res, next) => {
 
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : "*",
+    origin:
+      !process.env.CORS_ORIGIN || process.env.CORS_ORIGIN.trim() === "*"
+        ? "*"
+        : process.env.CORS_ORIGIN.split(",").map((o) => o.trim()),
   })
 );
 
@@ -61,7 +64,7 @@ app.use(
 
 app.use("/api/v1", apiV1);
 
-app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: "26.3.0" }));
+app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: "26.3.1" }));
 
 // Gestionnaire d'erreurs generique: ne jamais renvoyer une stack trace au client.
 app.use((err, req, res, next) => {

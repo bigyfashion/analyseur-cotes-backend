@@ -41,8 +41,15 @@ async function login(req, res) {
     // Message identique que l'email existe ou non: n'aide pas a enumerer les comptes
     return res.status(401).json({ error: "identifiants invalides" });
   }
+  // Phase sans paiement: un compte existant sans abonnement actif (ou expire) recoit l'acces gratuit.
+  let subscription = (await Subscription.findActiveForUser(user.id)) || null;
+  if (!subscription && !(await AppSettings.paiementRequis())) {
+    const sub = await Subscription.create(user.id, "mensuelle", "gratuit_sans_paiement");
+    subscription = await Subscription.activate(sub.id, DUREE_ACCES_GRATUIT_JOURS);
+  }
   return res.json({
     user: User.toPublic(user),
+    subscription,
     accessToken: signAccessToken(user),
     refreshToken: signRefreshToken(user),
   });
