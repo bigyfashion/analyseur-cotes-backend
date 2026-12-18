@@ -42,6 +42,12 @@ app.use(
   rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { error: "trop de tentatives, reessaie plus tard" } })
 );
 
+// Reinitialisation par jeton: tres peu d'essais permis, pour empecher de deviner le jeton.
+app.use(
+  "/api/v1/setup",
+  rateLimit({ windowMs: 15 * 60 * 1000, max: 5, message: { error: "trop de tentatives, reessaie plus tard" } })
+);
+
 // express.json avec capture du corps brut: necessaire pour verifier la signature HMAC
 // des webhooks de paiement (la signature porte sur les octets exacts recus, pas sur
 // l'objet JSON re-serialise).
@@ -55,7 +61,7 @@ app.use(
 
 app.use("/api/v1", apiV1);
 
-app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: "26.1.0" }));
+app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: "26.3.0" }));
 
 // Gestionnaire d'erreurs generique: ne jamais renvoyer une stack trace au client.
 app.use((err, req, res, next) => {

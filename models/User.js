@@ -21,6 +21,11 @@ const User = {
     return db.get("SELECT * FROM users WHERE id = $1", [id]);
   },
 
+  async setPassword(id, plainPassword) {
+    const hash = bcrypt.hashSync(plainPassword, SALT_ROUNDS);
+    await db.query("UPDATE users SET password_hash = $1 WHERE id = $2", [hash, id]);
+  },
+
   verifyPassword(user, plainPassword) {
     return bcrypt.compareSync(plainPassword, user.password_hash);
   },

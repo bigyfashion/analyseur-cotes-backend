@@ -6,6 +6,7 @@ const subs = require("../controllers/subscriptionsController");
 const coupons = require("../controllers/couponsController");
 const admin = require("../controllers/adminController");
 const payments = require("../controllers/paymentsController");
+const setup = require("../controllers/setupController");
 const { requireAuth, requireRole } = require("../middleware/auth");
 
 // Les controleurs interrogent Postgres de facon asynchrone: une erreur de base est
@@ -16,6 +17,9 @@ const a = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(
 router.post("/auth/register", a(auth.register));
 router.post("/auth/login", a(auth.login));
 router.post("/auth/refresh", a(auth.refresh));
+
+// --- Reinitialisation d'un mot de passe par le proprietaire (en-tete x-setup-token) ---
+router.post("/setup/reset-password", a(setup.resetPassword));
 
 // --- Abonnement (module 1f) ---
 router.get("/subscriptions/plans", a(subs.listPlansPublic));

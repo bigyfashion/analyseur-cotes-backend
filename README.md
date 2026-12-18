@@ -62,6 +62,22 @@ backend est conçu pour ne jamais en avoir besoin :
 
   Sans le bon jeton, cette route refuse systématiquement (testé).
 
+### Mot de passe oublié (réinitialisation par le propriétaire)
+
+`POST /api/v1/setup/reset-password`, protégé par le même `SETUP_TOKEN`
+(en-tête `x-setup-token`), fixe un nouveau mot de passe pour un compte
+existant. Aucun courriel ni service externe : l'abonné contacte le
+propriétaire, qui le fait depuis l'écran caché de l'application
+(adresse du site suivie de `#reinitialiser`). Limité à 5 essais par
+15 minutes. Le rôle et l'abonnement du compte ne changent pas.
+
+```bash
+curl -X POST https://ton-service.onrender.com/api/v1/setup/reset-password \
+  -H "Content-Type: application/json" \
+  -H "x-setup-token: <la valeur de SETUP_TOKEN>" \
+  -d '{"email":"abonne@exemple.com","newPassword":"nouveau-mot-de-passe"}'
+```
+
 ### Base de données : Postgres
 
 Les comptes, abonnements et coupons sont dans une base **Postgres** (variable
