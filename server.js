@@ -12,6 +12,7 @@ const apiV1 = require("./routes/api-v1");
 initSchema();
 
 const app = express();
+app.set("trust proxy", 1);
 
 // --- Securite de base (EB section 5, alignee OWASP Top 10) ---
 app.use(helmet());
