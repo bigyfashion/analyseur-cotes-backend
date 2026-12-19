@@ -1,4 +1,4 @@
-const { verifyHmacSignature, requireEnv } = require("./_helpers");
+const { requireEnv } = require("./_helpers");
 
 // Variables attendues une fois le compte PayPal Business obtenu:
 // PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_WEBHOOK_ID
@@ -21,12 +21,10 @@ module.exports = {
     throw new Error("paypal: integration reelle non implementee (stub V26).");
   },
 
-  // PayPal utilise une verification specifique (pas HMAC generique) via son
-  // endpoint /v1/notifications/verify-webhook-signature: le mecanisme HMAC ci-dessous
-  // est un garde-fou par defaut (toujours faux sans secret), a remplacer par
-  // l'appel officiel PayPal une fois integre.
-  verifyWebhookSignature(rawBody, headers) {
-    const signature = headers["paypal-transmission-sig"];
-    return verifyHmacSignature(rawBody, signature, "PAYPAL_WEBHOOK_ID");
+  // PayPal exige sa propre verification (appel a /v1/notifications/verify-webhook-signature).
+  // Tant qu'elle n'est pas branchee, TOUT webhook PayPal est refuse: l'identifiant de webhook
+  // n'est pas un secret et ne doit jamais servir de cle de signature.
+  verifyWebhookSignature() {
+    return false;
   },
 };

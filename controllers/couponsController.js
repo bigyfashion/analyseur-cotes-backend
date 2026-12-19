@@ -22,7 +22,11 @@ async function listTodaysCoupons(req, res) {
 // Publique: l'historique de performance est volontairement visible sans abonnement,
 // gagnes ET perdus, pour que la credibilite ne repose pas sur un acces restreint.
 async function performanceHistory(req, res) {
-  const coupons = await Coupon.listAllWithResults({ limit: 500 });
+  // Le detail des selections d'un coupon n'est public qu'une fois le resultat enregistre:
+  // tant qu'il est en attente, c'est le contenu reserve aux abonnes (/coupons/today).
+  const coupons = (await Coupon.listAllWithResults({ limit: 500 })).map((c) =>
+    c.gagne === null || c.gagne === undefined ? { ...c, selections_json: "[]", detail_reserve_aux_abonnes: true } : c
+  );
   const summary = await Coupon.performanceSummary();
   return res.json({
     resume: summary,

@@ -1,36 +1,61 @@
 const jwt = require("jsonwebtoken");
+const db = require("../db");
+const { logSecurite } = require("../services/securityLog");
 
 const JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET && process.env.NODE_ENV !== "test") {
-  // Volontairement bruyant: pas de valeur par defaut silencieuse pour un secret de session.
-  console.warn(
-    "ATTENTION: JWT_SECRET absent des variables d'environnement. Definis-le avant tout usage reel (voir .env.example)."
+const ALGO = "HS256";
+
+// Un secret de signature faible ou absent rend tous les jetons falsifiables: on refuse de demarrer.
+// (Les tests automatiques peuvent definir NODE_ENV=test.)
+if (process.env.NODE_ENV !== "test" && (!JWT_SECRET || JWT_SECRET.length < 32)) {
+  console.error(
+    "JWT_SECRET absent ou trop court (32 caracteres minimum). Genere-en un: node -e \"console.log(require('crypto').randomBytes(48).toString('hex'))\""
   );
+  process.exit(1);
 }
 
 function signAccessToken(user) {
-  return jwt.sign(
-    { sub: user.id, role: user.role, email: user.email },
-    JWT_SECRET,
-    { expiresIn: "15m" } // duree de vie courte, exigence EB section 5
-  );
+  return jwt.sign({ sub: user.id, type: "access", tv: user.token_version }, JWT_SECRET, {
+    algorithm: ALGO,
+    expiresIn: "15m", // duree de vie courte
+  });
 }
 
-function signRefreshToken(user) {
-  return jwt.sign({ sub: user.id, type: "refresh" }, JWT_SECRET, { expiresIn: "7d" });
+function signRefreshToken(user, jti) {
+  return jwt.sign({ sub: user.id, type: "refresh", tv: user.token_version, jti }, JWT_SECRET, {
+    algorithm: ALGO,
+    expiresIn: "7d",
+  });
 }
 
-// Verifie le jeton cote serveur a chaque requete (pas seulement cote interface),
-// exigence EB section 5: "controle d'acces par role strict... verifie cote serveur".
-function requireAuth(req, res, next) {
+function verifyToken(token) {
+  return jwt.verify(token, JWT_SECRET, { algorithms: [ALGO] });
+}
+
+// Verifie le jeton a chaque requete ET relit le compte en base: le role vient de la base
+// (un administrateur retrograde perd son acces tout de suite) et un jeton d'une ancienne
+// version de session (mot de passe change, deconnexion de partout) est refuse.
+async function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: "authentification requise" });
+  let payload;
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
-    next();
+    payload = verifyToken(token);
   } catch {
     return res.status(401).json({ error: "jeton invalide ou expire" });
+  }
+  // Un jeton de renouvellement ne donne pas acces aux routes.
+  if (payload.type !== "access") return res.status(401).json({ error: "jeton invalide ou expire" });
+  try {
+    const user = await db.get("SELECT id, email, role, token_version FROM users WHERE id = $1", [payload.sub]);
+    if (!user || user.token_version !== payload.tv) {
+      return res.status(401).json({ error: "jeton invalide ou expire" });
+    }
+    req.user = { sub: user.id, role: user.role, email: user.email };
+    next();
+  } catch (e) {
+    next(e);
   }
 }
 
@@ -38,10 +63,11 @@ function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ error: "authentification requise" });
     if (!roles.includes(req.user.role)) {
+      logSecurite("acces_refuse_role", req, { userId: req.user.sub, detail: { route: req.originalUrl.split("?")[0] } });
       return res.status(403).json({ error: "acces refuse pour ce role" });
     }
     next();
   };
 }
 
-module.exports = { signAccessToken, signRefreshToken, requireAuth, requireRole };
+module.exports = { signAccessToken, signRefreshToken, verifyToken, requireAuth, requireRole };

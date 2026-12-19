@@ -48,19 +48,40 @@ backend est conçu pour ne jamais en avoir besoin :
 - **Le schéma de base de données s'initialise automatiquement** à chaque
   démarrage du serveur (`initSchema()` appelé en tête de `server.js`,
   idempotent — sans risque de le relancer).
-- **Le tout premier compte administrateur se crée par une requête web**,
-  pas par une commande : définis `SETUP_TOKEN` dans les variables
-  d'environnement du service (une valeur aléatoire longue, gardée secrète),
-  puis :
+- **Le premier compte administrateur se crée en ligne de commande**, jamais par
+  une route web (il n'existe volontairement aucun moyen de devenir
+  administrateur depuis l'API). Depuis un ordinateur, avec `DATABASE_URL` de la
+  base Postgres :
 
   ```bash
-  curl -X POST https://ton-service.onrender.com/api/v1/setup/create-admin \
-    -H "Content-Type: application/json" \
-    -H "x-setup-token: <la valeur de SETUP_TOKEN>" \
-    -d '{"email":"toi@exemple.com","password":"un-mot-de-passe-solide"}'
+  DATABASE_URL="postgres://..." node scripts/create-admin.js "toi@exemple.com" "un-mot-de-passe-solide"
   ```
 
-  Sans le bon jeton, cette route refuse systématiquement (testé).
+  (10 caractères minimum, 72 octets maximum.)
+
+### Variables d'environnement obligatoires
+
+| Variable | Rôle |
+|---|---|
+| `DATABASE_URL` | Adresse de la base Postgres |
+| `JWT_SECRET` | Signature des jetons. **32 caractères minimum, sinon le serveur refuse de démarrer.** |
+| `SETUP_TOKEN` | Réinitialisation de mot de passe par le propriétaire. 32 caractères minimum recommandés (avertissement au démarrage sinon). |
+| `CORS_ORIGIN` | Adresse(s) du site autorisé(es) à appeler l'API, séparées par des virgules, par exemple `https://analyseur-cotes-de-paris.netlify.app`. Sans cette variable, aucun site tiers n'est autorisé. |
+
+### Sécurité (v26.3.2)
+
+- Jetons : accès 15 minutes, renouvellement 7 jours **à usage unique** (rotation).
+  Un jeton de renouvellement réutilisé coupe toutes les sessions du compte. Le
+  rôle est relu en base à chaque requête. Changer ou réinitialiser un mot de
+  passe coupe toutes les sessions. `POST /auth/logout` déconnecte de partout.
+- Limites de débit : 300 requêtes / 15 min par IP ; connexion : 10 / 15 min par IP
+  et 20 échecs / 15 min par compte ; inscription : 10 / heure par IP ;
+  réinitialisation par jeton : 5 / 15 min par IP et 20 / heure au total.
+- Entrées validées sur chaque route (réponse 400 si mal formé) ; corps JSON limité
+  à 20 Ko, sans compression.
+- Journal de sécurité : lignes JSON `SECURITE` et `ALERTE` dans les journaux Render
+  et table `security_log` (90 jours), lisible par l'administrateur sur
+  `GET /admin/security-log`.
 
 ### Mot de passe oublié (réinitialisation par le propriétaire)
 
@@ -69,7 +90,9 @@ backend est conçu pour ne jamais en avoir besoin :
 existant. Aucun courriel ni service externe : l'abonné contacte le
 propriétaire, qui le fait depuis l'écran caché de l'application
 (adresse du site suivie de `#reinitialiser`). Limité à 5 essais par
-15 minutes. Le rôle et l'abonnement du compte ne changent pas.
+15 minutes par adresse IP et 20 par heure au total. Chaque usage est journalisé
+et toutes les sessions du compte sont coupées. Le rôle et l'abonnement du
+compte ne changent pas.
 
 ```bash
 curl -X POST https://ton-service.onrender.com/api/v1/setup/reset-password \
@@ -149,8 +172,8 @@ avec SQLite, les comptes disparaissaient ; avec Postgres, ils restent.
 
 ```bash
 npm install
-cp .env.example .env        # puis remplir JWT_SECRET au minimum
-npm run init-db             # crée db/app.db et son schéma
+cp .env.example .env        # puis remplir DATABASE_URL et JWT_SECRET (32 caractères minimum)
+DATABASE_URL=postgres://... npm run init-db   # crée le schéma dans Postgres
 node scripts/create-admin.js "admin@exemple.com" "mot-de-passe-solide"
 npm start                   # API sur http://localhost:3001
 ```
@@ -160,12 +183,13 @@ npm start                   # API sur http://localhost:3001
 | Route | Méthode | Accès | Rôle |
 |---|---|---|---|
 | `/auth/register`, `/auth/login`, `/auth/refresh` | POST | public | — |
+| `/auth/logout` | POST | connecté | — |
 | `/subscriptions/plans` | GET | public | — |
 | `/subscriptions/me`, `/subscriptions/subscribe` | GET/POST | connecté | abonné |
 | `/coupons/today` | GET | connecté | abonné actif |
-| `/coupons/performance` | GET | **public** (volontaire, voir EB) | — |
+| `/coupons/performance` | GET | **public** (détail des sélections masqué tant que le coupon n'est pas réglé) | — |
 | `/coupons`, `/coupons/result` | POST | connecté | administrateur |
-| `/admin/plans`, `/admin/payment-methods`, `/admin/subscribers`, `/admin/audit-log` | GET/PUT | connecté | administrateur |
+| `/admin/plans`, `/admin/payment-methods`, `/admin/subscribers`, `/admin/audit-log`, `/admin/security-log`, `/admin/settings` | GET/PUT | connecté | administrateur |
 | `/payments/:provider/webhook` | POST | signature vérifiée (pas de JWT) | — |
 
 ## Ce que ce backend ne fait jamais

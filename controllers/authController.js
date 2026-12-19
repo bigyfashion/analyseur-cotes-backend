@@ -1,22 +1,32 @@
-const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const Subscription = require("../models/Subscription");
 const AppSettings = require("../models/AppSettings");
-const { signAccessToken, signRefreshToken } = require("../middleware/auth");
+const RefreshToken = require("../models/RefreshToken");
+const { signAccessToken, signRefreshToken, verifyToken } = require("../middleware/auth");
+const { logSecurite, verifierRafaleEchecs } = require("../services/securityLog");
+const { empreinteCourriel } = require("../middleware/limits");
 
 const DUREE_ACCES_GRATUIT_JOURS = 365; // phase "V26 sans paiement"; ajustable via /admin/settings plus tard
 
+// Emet une paire de jetons et enregistre le jeton de renouvellement cote serveur.
+async function emettreJetons(user) {
+  const jti = RefreshToken.newJti();
+  await RefreshToken.create(jti, user.id);
+  return { accessToken: signAccessToken(user), refreshToken: signRefreshToken(user, jti) };
+}
+
 async function register(req, res) {
-  const { email, password } = req.body;
-  if (!email || !password || password.length < 10) {
-    return res.status(400).json({
-      error: "email et mot de passe requis; mot de passe: 10 caracteres minimum",
-    });
-  }
+  const { email, password } = req.body; // deja valides par le middleware
   if (await User.findByEmail(email)) {
     return res.status(409).json({ error: "un compte existe deja avec cet email" });
   }
-  const user = await User.create(email, password); // bcrypt applique dans le modele
+  let user;
+  try {
+    user = await User.create(email, password); // bcrypt applique dans le modele
+  } catch (e) {
+    if (e && e.code === "23505") return res.status(409).json({ error: "un compte existe deja avec cet email" });
+    throw e;
+  }
 
   let subscription = null;
   if (!(await AppSettings.paiementRequis())) {
@@ -29,15 +39,18 @@ async function register(req, res) {
   return res.status(201).json({
     user: User.toPublic(user),
     subscription,
-    accessToken: signAccessToken(user),
-    refreshToken: signRefreshToken(user),
+    ...(await emettreJetons(user)),
   });
 }
 
 async function login(req, res) {
   const { email, password } = req.body;
-  const user = await User.findByEmail(email || "");
-  if (!user || !User.verifyPassword(user, password || "")) {
+  const user = await User.findByEmail(email);
+  // verifyPassword depense le meme temps que le courriel existe ou non.
+  if (!(await User.verifyPassword(user, password))) {
+    const cible = empreinteCourriel(email);
+    await logSecurite("login_echec", req, { userId: user ? user.id : null, detail: { cible } });
+    await verifierRafaleEchecs(req, cible);
     // Message identique que l'email existe ou non: n'aide pas a enumerer les comptes
     return res.status(401).json({ error: "identifiants invalides" });
   }
@@ -50,23 +63,49 @@ async function login(req, res) {
   return res.json({
     user: User.toPublic(user),
     subscription,
-    accessToken: signAccessToken(user),
-    refreshToken: signRefreshToken(user),
+    ...(await emettreJetons(user)),
   });
 }
 
+// Renouvellement avec rotation: chaque jeton de renouvellement ne sert qu'une fois et
+// est remplace par un nouveau. Un jeton deja utilise (hors delai de grace de quelques
+// secondes pour deux onglets) signale un vol probable: toutes les sessions du compte sont coupees.
 async function refresh(req, res) {
   const { refreshToken } = req.body;
-  if (!refreshToken) return res.status(400).json({ error: "refreshToken requis" });
+  const refuse = () => res.status(401).json({ error: "refreshToken invalide ou expire" });
+  let payload;
   try {
-    const payload = jwt.verify(refreshToken, process.env.JWT_SECRET);
-    if (payload.type !== "refresh") throw new Error("mauvais type de jeton");
-    const user = await User.findById(payload.sub);
-    if (!user) return res.status(401).json({ error: "utilisateur introuvable" });
-    return res.json({ accessToken: signAccessToken(user) });
+    payload = verifyToken(refreshToken);
   } catch {
-    return res.status(401).json({ error: "refreshToken invalide ou expire" });
+    return refuse();
   }
+  if (payload.type !== "refresh" || !payload.jti) return refuse();
+
+  const rec = await RefreshToken.find(payload.jti);
+  if (!rec || rec.expire || rec.user_id !== payload.sub) return refuse();
+
+  const user = await User.findById(payload.sub);
+  if (!user || user.token_version !== payload.tv) return refuse();
+
+  if (rec.used_at) {
+    if (!rec.dans_la_grace) {
+      await User.bumpTokenVersion(user.id);
+      await RefreshToken.revokeAllForUser(user.id);
+      await logSecurite("jeton_renouvellement_reutilise", req, { userId: user.id });
+    }
+    return refuse();
+  }
+  if (!(await RefreshToken.consume(payload.jti))) return refuse(); // course perdue: quelqu'un l'a pris juste avant
+
+  return res.json(await emettreJetons(user));
 }
 
-module.exports = { register, login, refresh };
+// Deconnexion de partout: coupe toutes les sessions du compte (jetons d'acces compris).
+async function logout(req, res) {
+  await User.bumpTokenVersion(req.user.sub);
+  await RefreshToken.revokeAllForUser(req.user.sub);
+  await logSecurite("deconnexion", req, { userId: req.user.sub });
+  return res.json({ ok: true });
+}
+
+module.exports = { register, login, refresh, logout };

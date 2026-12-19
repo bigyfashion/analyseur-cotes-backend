@@ -8,13 +8,7 @@ async function listPlans(req, res) {
 }
 
 async function setPlanPrice(req, res) {
-  const { periodicite, prixCents } = req.body;
-  if (!["hebdomadaire", "mensuelle", "trimestrielle"].includes(periodicite)) {
-    return res.status(400).json({ error: "periodicite invalide" });
-  }
-  if (!Number.isInteger(prixCents) || prixCents < 0) {
-    return res.status(400).json({ error: "prixCents doit etre un entier positif (en cents)" });
-  }
+  const { periodicite, prixCents } = req.body; // valides par la route
   const plans = await AdminSettings.setPlanPrice(periodicite, prixCents, req.user.sub);
   return res.json({ plans });
 }
@@ -51,6 +45,11 @@ async function auditLog(req, res) {
   return res.json({ journal: await AdminSettings.listAuditLog() });
 }
 
+async function securityLog(req, res) {
+  const journal = await db.all("SELECT * FROM security_log ORDER BY id DESC LIMIT 200");
+  return res.json({ journal });
+}
+
 async function getSettings(req, res) {
   return res.json({ paiementRequis: await AppSettings.paiementRequis() });
 }
@@ -58,10 +57,7 @@ async function getSettings(req, res) {
 // Reactiver le paiement plus tard (une fois un fournisseur reellement approuve) se fait
 // ici, sans toucher au code ni redeployer: PUT { paiementRequis: true }.
 async function setSettings(req, res) {
-  const { paiementRequis } = req.body;
-  if (typeof paiementRequis !== "boolean") {
-    return res.status(400).json({ error: "paiementRequis doit etre un booleen" });
-  }
+  const { paiementRequis } = req.body; // booleen valide par la route
   await AppSettings.set("paiement_requis", paiementRequis ? "1" : "0", req.user.sub);
   return res.json({ paiementRequis });
 }
@@ -73,6 +69,7 @@ module.exports = {
   setPaymentMethodActive,
   listSubscribers,
   auditLog,
+  securityLog,
   getSettings,
   setSettings,
 };

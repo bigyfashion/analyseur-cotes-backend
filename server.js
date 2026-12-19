@@ -2,60 +2,57 @@ require("dotenv").config();
 const express = require("express");
 const helmet = require("helmet");
 const cors = require("cors");
-const rateLimit = require("express-rate-limit");
 
 const { initSchema } = require("./db/init");
 const apiV1 = require("./routes/api-v1");
+const limits = require("./middleware/limits");
+const { purger, logSecurite } = require("./services/securityLog");
 
+const VERSION = "26.3.2";
 const app = express();
 app.set("trust proxy", 1);
 
-// --- Securite de base (EB section 5, alignee OWASP Top 10) ---
+// --- Securite de base (alignee OWASP Top 10) ---
 app.use(helmet());
 
-// HTTPS impose en production: derriere un proxy (Render/Railway/Fly), on se fie a
-// x-forwarded-proto; en local (NODE_ENV=development), on laisse passer en clair.
+// HTTPS impose en production: Render redirige deja le HTTP vers HTTPS avant d'arriver ici;
+// cette garde refuse en plus tout acces en clair qui passerait quand meme. Pas de redirection
+// (elle dependrait de l'en-tete Host, que l'appelant controle).
 app.use((req, res, next) => {
   if (process.env.NODE_ENV === "production" && req.headers["x-forwarded-proto"] !== "https") {
-    return res.redirect(301, `https://${req.headers.host}${req.url}`);
+    return res.status(426).json({ error: "HTTPS requis" });
   }
   next();
 });
 
+// CORS: seuls les sites listes dans CORS_ORIGIN (separes par des virgules) peuvent appeler
+// l'API depuis un navigateur. Sans CORS_ORIGIN, aucun site tiers n'est autorise.
+// "*" reste possible mais n'est pas recommande.
+const origines = (process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+if (origines.includes("*") && process.env.NODE_ENV === "production") {
+  console.warn(JSON.stringify({ niveau: "ALERTE", event: "cors_ouvert", message: 'CORS_ORIGIN="*": remplace-le par l\'adresse de ton site.' }));
+}
 app.use(
   cors({
-    origin:
-      !process.env.CORS_ORIGIN || process.env.CORS_ORIGIN.trim() === "*"
-        ? "*"
-        : process.env.CORS_ORIGIN.split(",").map((o) => o.trim()),
+    origin: origines.includes("*") ? "*" : origines,
+    methods: ["GET", "POST", "PUT", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-setup-token"],
+    maxAge: 600,
   })
 );
 
-// Limite de debit generale: freine les attaques par force brute sur /auth/login notamment.
-app.use(
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 300,
-    standardHeaders: true,
-    legacyHeaders: false,
-  })
-);
-app.use(
-  "/api/v1/auth/login",
-  rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { error: "trop de tentatives, reessaie plus tard" } })
-);
+// Limite de debit generale par adresse IP.
+app.use(limits.generale);
 
-// Reinitialisation par jeton: tres peu d'essais permis, pour empecher de deviner le jeton.
-app.use(
-  "/api/v1/setup",
-  rateLimit({ windowMs: 15 * 60 * 1000, max: 5, message: { error: "trop de tentatives, reessaie plus tard" } })
-);
-
-// express.json avec capture du corps brut: necessaire pour verifier la signature HMAC
-// des webhooks de paiement (la signature porte sur les octets exacts recus, pas sur
-// l'objet JSON re-serialise).
+// Corps JSON: 20 Ko maximum, pas de corps compresse (inflate:false), avec capture du corps
+// brut pour verifier la signature HMAC des webhooks de paiement.
 app.use(
   express.json({
+    limit: "20kb",
+    inflate: false,
     verify: (req, res, buf) => {
       req.rawBody = buf.toString("utf8");
     },
@@ -64,10 +61,14 @@ app.use(
 
 app.use("/api/v1", apiV1);
 
-app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: "26.3.1" }));
+app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: VERSION }));
 
 // Gestionnaire d'erreurs generique: ne jamais renvoyer une stack trace au client.
 app.use((err, req, res, next) => {
+  if (err && err.type === "entity.parse.failed") return res.status(400).json({ error: "JSON invalide" });
+  if (err && err.type === "entity.too.large") return res.status(413).json({ error: "requete trop volumineuse" });
+  if (err && err.type === "encoding.unsupported") return res.status(415).json({ error: "encodage non pris en charge" });
+  if (err && err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: "requete invalide" });
   console.error(err);
   res.status(500).json({ error: "erreur interne" });
 });
@@ -77,7 +78,10 @@ if (require.main === module) {
   // Applique le schema a chaque demarrage (idempotent, sans jamais effacer de donnees),
   // puis ouvre le port. Sans base joignable, le service s'arrete avec un message clair.
   initSchema()
-    .then(() => app.listen(PORT, () => console.log(`API v1 sur http://localhost:${PORT}`)))
+    .then(async () => {
+      await purger();
+      app.listen(PORT, () => console.log(`API v1 ${VERSION} sur http://localhost:${PORT}`));
+    })
     .catch((err) => {
       console.error("Impossible d'initialiser la base Postgres:", err.message);
       process.exit(1);

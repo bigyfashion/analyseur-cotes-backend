@@ -44,6 +44,10 @@ async function subscribe(req, res) {
     });
   }
   const plan = await db.get("SELECT * FROM subscription_plans WHERE periodicite = $1", [periodicite]);
+  // Un tarif a 0 (valeur par defaut) ne doit jamais ouvrir un acces sans paiement.
+  if (!plan || !(plan.prix_cents > 0)) {
+    return res.status(409).json({ error: "tarif non defini pour cette periodicite: contacte l'administration" });
+  }
   const sub = await Subscription.create(req.user.sub, periodicite);
   try {
     const provider = getProvider(moyenPaiement);

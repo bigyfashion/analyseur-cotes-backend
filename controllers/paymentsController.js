@@ -28,9 +28,19 @@ async function handleWebhook(req, res) {
   // (quels champs contiennent subscriptionId / statut) depend du format reel de chaque
   // prestataire et reste a completer une fois l'integration branchee sur de vraies cles.
   const { subscriptionId, statut, referenceTransaction } = req.body || {};
-  if (!subscriptionId) {
-    return res.status(400).json({ error: "subscriptionId manquant dans le webhook" });
+  if (!Number.isInteger(subscriptionId) || subscriptionId < 1) {
+    return res.status(400).json({ error: "subscriptionId manquant ou invalide dans le webhook" });
   }
+
+  // Le webhook doit correspondre a une transaction que NOUS avons initiee chez ce prestataire,
+  // et un meme webhook rejoue ne reactive rien une deuxieme fois.
+  const transaction = await db.get(
+    `SELECT id, statut FROM payment_transactions
+     WHERE subscription_id = $1 AND moyen_paiement = $2 ORDER BY id DESC LIMIT 1`,
+    [subscriptionId, code]
+  );
+  if (!transaction) return res.status(404).json({ error: "aucune transaction initiee pour cet abonnement" });
+  if (transaction.statut !== "initie") return res.json({ recu: true, deja_traite: true });
 
   // Met a jour la transaction la plus recente de cet abonnement chez ce prestataire.
   await db.query(

@@ -14,6 +14,10 @@ async function main() {
     console.error('Usage: node scripts/create-admin.js "email" "mot-de-passe"');
     process.exit(1);
   }
+  if (password.length < 10 || Buffer.byteLength(password, "utf8") > 72) {
+    console.error("Mot de passe: 10 caracteres minimum et 72 octets maximum.");
+    process.exit(1);
+  }
   await initSchema();
   let user = await User.findByEmail(email);
   if (user) {

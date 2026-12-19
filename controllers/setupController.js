@@ -1,5 +1,17 @@
 const crypto = require("crypto");
 const User = require("../models/User");
+const RefreshToken = require("../models/RefreshToken");
+const { logSecurite } = require("../services/securityLog");
+
+if (process.env.SETUP_TOKEN && process.env.SETUP_TOKEN.length < 32) {
+  console.warn(
+    JSON.stringify({
+      niveau: "ALERTE",
+      event: "setup_token_trop_court",
+      message: "SETUP_TOKEN fait moins de 32 caracteres: remplace-le par une valeur aleatoire longue (voir .env.example).",
+    })
+  );
+}
 
 // Compare le jeton recu au SETUP_TOKEN en temps constant (les deux sont haches d'abord
 // pour avoir la meme longueur), afin de ne rien reveler du jeton par le temps de reponse.
@@ -13,24 +25,26 @@ function jetonValide(recu) {
 
 // Reinitialisation d'un mot de passe par le proprietaire de l'application.
 // Protegee par l'en-tete x-setup-token (variable SETUP_TOKEN sur l'hebergeur), sans
-// courriel ni service externe. Ne change ni le role ni l'abonnement du compte.
+// courriel ni service externe. Ne change ni le role ni l'abonnement du compte, mais coupe
+// toutes les sessions deja ouvertes sur ce compte. Chaque usage est journalise.
 async function resetPassword(req, res) {
   if (!process.env.SETUP_TOKEN) {
+    await logSecurite("setup_non_configure", req);
     return res.status(503).json({ error: "SETUP_TOKEN n'est pas configure sur le serveur" });
   }
   if (!jetonValide(req.headers["x-setup-token"])) {
+    await logSecurite("setup_jeton_invalide", req);
     return res.status(403).json({ error: "jeton de configuration invalide" });
   }
-  const { email, newPassword } = req.body || {};
-  if (!email || !newPassword || String(newPassword).length < 10) {
-    return res.status(400).json({
-      error: "email et nouveau mot de passe requis; mot de passe: 10 caracteres minimum",
-    });
+  const { email, newPassword } = req.body;
+  const user = await User.findByEmail(email);
+  if (!user) {
+    await logSecurite("setup_reinitialisation_echec", req, { detail: { raison: "compte_inconnu" } });
+    return res.status(404).json({ error: "aucun compte avec cet email" });
   }
-  const user = await User.findByEmail(String(email));
-  if (!user) return res.status(404).json({ error: "aucun compte avec cet email" });
-  await User.setPassword(user.id, String(newPassword));
-  console.log(`Mot de passe reinitialise par le jeton de configuration (utilisateur id ${user.id}).`);
+  await User.setPassword(user.id, newPassword); // augmente aussi token_version
+  await RefreshToken.revokeAllForUser(user.id);
+  await logSecurite("setup_reinitialisation_ok", req, { userId: user.id });
   return res.json({ ok: true, email: user.email });
 }
 
