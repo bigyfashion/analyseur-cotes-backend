@@ -1,0 +1,12 @@
+{
+ "bcryptjs": {
+  "connexions_par_s": 2.8,
+  "health_p50_ms": 271,
+  "health_max_ms": 713
+ },
+ "natif": {
+  "connexions_par_s": 6.4,
+  "health_p50_ms": 2,
+  "health_max_ms": 8
+ }
+}

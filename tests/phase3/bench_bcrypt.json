@@ -1,0 +1,22 @@
+{
+  "cout": 12,
+  "essais": 12,
+  "coeurs": 2,
+  "resultats": [
+    {
+      "nom": "bcryptjs",
+      "hachage_ms": 343,
+      "comparaison_ms": 339,
+      "connexions_par_seconde_en_parallele": 3,
+      "exemple": "$2a$12$"
+    },
+    {
+      "nom": "bcrypt natif",
+      "hachage_ms": 275,
+      "comparaison_ms": 278,
+      "connexions_par_seconde_en_parallele": 7.2,
+      "exemple": "$2b$12$"
+    }
+  ]
+}
+compatibilite bcryptjs -> natif: true | natif -> bcryptjs: true

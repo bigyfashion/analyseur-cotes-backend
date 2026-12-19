@@ -16,8 +16,7 @@
   les evenements perdus sont comptes (`GET /admin/security-log` > `journalExterne`). Aucun mot de passe, jeton ni courriel complet n'est envoye (teste).
 
 ## Alertes (`ALERT_WEBHOOK_URL`, https obligatoire)
-Evenements: rafale d'echecs de connexion, changement de role, activation/desactivation du 2e facteur, recuperation de compte, suspension,
-anomalies de base, quota API a 80 % et 100 %, mode maintenance actif, alerte d'essai. Une alerte du meme type n'est repetee qu'apres 5 minutes.
+Evenements: reutilisation d'un jeton de renouvellement, utilisation de la route SETUP (reussie ou jeton invalide), rafale d'echecs de connexion, suspension de compte, changement de role, activation ou desactivation du 2e facteur, recuperation de compte reussie, echec d'envoi de courriel, privileges excessifs de la base, certificat de base non verifie, quota API a 80 % et 100 %, alerte d'essai. Une alerte du meme type n'est repetee qu'apres 5 minutes.
 Verifier le circuit: `POST /admin/alerts/test` (1 par minute, evenement `alerte_test`).
 
 ## Chaque semaine (10 minutes)
