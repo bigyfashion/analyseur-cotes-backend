@@ -44,12 +44,18 @@ REVOKE CREATE ON SCHEMA public FROM analyseur_app;
 GRANT CONNECT ON DATABASE :"DBNAME" TO analyseur_app;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON users, subscriptions, payment_transactions, subscription_plans,
-  payment_methods, app_settings, refresh_tokens, password_reset_tokens, mfa_recovery_codes, rate_limits TO analyseur_app;
--- Journaux: ajout et lecture; la purge periodique supprime seulement les lignes anciennes
-GRANT SELECT, INSERT, DELETE ON security_log TO analyseur_app;
+  payment_methods, app_settings, refresh_tokens, password_reset_tokens, mfa_recovery_codes, rate_limits,
+  email_verification_tokens, api_usage_daily, api_provider_quota TO analyseur_app;
+-- schema_flags: lecture seulement pour l'application (les marqueurs de transition sont ecrits par la migration
+-- et par scripts/retour-arriere.js, execute avec le compte de migration)
+GRANT SELECT ON schema_flags TO analyseur_app;
+-- Journal de securite: ajout et lecture SEULEMENT. La purge passe par la fonction purger_journal_securite(),
+-- qui ne supprime jamais ce qui a moins de 30 jours: un compte applicatif compromis ne peut pas effacer les traces.
+GRANT SELECT, INSERT ON security_log TO analyseur_app;
+GRANT EXECUTE ON FUNCTION purger_journal_securite(INTEGER) TO analyseur_app;
 -- Journal d'audit des administrateurs: ajout et lecture seulement (jamais modifie ni efface par l'application)
 GRANT SELECT, INSERT ON admin_audit_log TO analyseur_app;
 -- Coupons: publication et lecture; resultat enregistre une seule fois; aucune modification ni suppression
-GRANT SELECT, INSERT ON coupons, coupon_results TO analyseur_app;
+GRANT SELECT, INSERT ON coupons, coupon_results, coupon_rectifications TO analyseur_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO analyseur_app;
 GRANT EXECUTE ON FUNCTION horodatage_utc() TO analyseur_app;

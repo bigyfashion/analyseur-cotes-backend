@@ -16,15 +16,17 @@ if (process.env.NODE_ENV !== "test" && (!JWT_SECRET || JWT_SECRET.length < 32)) 
 
 // mfa=1: la session a passe la double authentification (exigee pour les routes d'administration
 // d'un compte qui l'a activee).
-function signAccessToken(user, mfa = 0) {
-  return jwt.sign({ sub: user.id, type: "access", tv: user.token_version, mfa: mfa ? 1 : 0 }, JWT_SECRET, {
+// rn=1: session "a renouveler" (connexion avec un ancien mot de passe de plus de 72 octets): elle ne
+// peut que changer le mot de passe ou se deconnecter.
+function signAccessToken(user, mfa = 0, rn = 0) {
+  return jwt.sign({ sub: user.id, type: "access", tv: user.token_version, mfa: mfa ? 1 : 0, ...(rn ? { rn: 1 } : {}) }, JWT_SECRET, {
     algorithm: ALGO,
     expiresIn: "15m", // duree de vie courte
   });
 }
 
-function signRefreshToken(user, jti, mfa = 0) {
-  return jwt.sign({ sub: user.id, type: "refresh", tv: user.token_version, jti, mfa: mfa ? 1 : 0 }, JWT_SECRET, {
+function signRefreshToken(user, jti, mfa = 0, rn = 0) {
+  return jwt.sign({ sub: user.id, type: "refresh", tv: user.token_version, jti, mfa: mfa ? 1 : 0, ...(rn ? { rn: 1 } : {}) }, JWT_SECRET, {
     algorithm: ALGO,
     expiresIn: "7d",
   });
@@ -32,13 +34,15 @@ function signRefreshToken(user, jti, mfa = 0) {
 
 // Jeton intermediaire (5 minutes) delivre apres un mot de passe correct, quand le compte exige un
 // 2e facteur. Il ne donne acces a aucune route: il ne sert qu'a /auth/mfa/verify.
-function signMfaToken(user) {
-  return jwt.sign({ sub: user.id, type: "mfa", tv: user.token_version }, JWT_SECRET, { algorithm: ALGO, expiresIn: "5m" });
+function signMfaToken(user, rn = 0) {
+  return jwt.sign({ sub: user.id, type: "mfa", tv: user.token_version, ...(rn ? { rn: 1 } : {}) }, JWT_SECRET, { algorithm: ALGO, expiresIn: "5m" });
 }
 
 function verifyToken(token) {
   return jwt.verify(token, JWT_SECRET, { algorithms: [ALGO] });
 }
+
+const ROUTES_SESSION_A_RENOUVELER = new Set(["/api/v1/auth/change-password", "/api/v1/auth/logout"]);
 
 // Verifie le jeton a chaque requete ET relit le compte en base: le role vient de la base
 // (un administrateur retrograde perd son acces tout de suite) et un jeton d'une ancienne
@@ -67,7 +71,11 @@ async function requireAuth(req, res, next) {
     if (user.statut_compte !== "actif") {
       return res.status(403).json({ error: "compte suspendu", code: "compte_suspendu" });
     }
-    req.user = { sub: user.id, role: user.role, email: user.email, mfa: payload.mfa === 1, mfaActive: !!user.mfa_active };
+    // Session "a renouveler": seules ces routes sont permises (changer le mot de passe, se deconnecter).
+    if (payload.rn === 1 && !ROUTES_SESSION_A_RENOUVELER.has(req.originalUrl.split("?")[0].replace(/\/+$/, ""))) {
+      return res.status(403).json({ error: "tu dois d'abord changer ton mot de passe", code: "mot_de_passe_a_renouveler" });
+    }
+    req.user = { sub: user.id, role: user.role, email: user.email, mfa: payload.mfa === 1, mfaActive: !!user.mfa_active, renouveler: payload.rn === 1 };
     next();
   } catch (e) {
     next(e);

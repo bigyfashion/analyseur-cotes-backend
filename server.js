@@ -8,9 +8,10 @@ const apiV1 = require("./routes/api-v1");
 const limits = require("./middleware/limits");
 const { purger } = require("./services/securityLog");
 const mailer = require("./services/mailer");
+const verification = require("./services/verificationCourriel");
 const { diagnostic } = require("./db/diagnostic");
 
-const VERSION = "26.4.0";
+const VERSION = "26.5.0";
 const app = express();
 app.set("trust proxy", 1);
 
@@ -46,6 +47,20 @@ app.use(
   })
 );
 
+// Mode maintenance (MAINTENANCE_MODE=true): tout l'API repond 503 sauf GET /api/v1/health, sans toucher
+// a la base. Sert pendant un deploiement ou un retour arriere (docs/DEPLOIEMENT.md). Les webhooks de
+// paiement recoivent aussi 503: les prestataires reessaient plus tard.
+function enMaintenance() {
+  return process.env.MAINTENANCE_MODE === "true";
+}
+app.use("/api", (req, res, next) => {
+  if (enMaintenance() && !(req.method === "GET" && req.path === "/v1/health")) {
+    res.set("Retry-After", "300");
+    return res.status(503).json({ error: "maintenance en cours, reessaie dans quelques minutes", code: "maintenance" });
+  }
+  next();
+});
+
 // Limite de debit generale par adresse IP.
 app.use(limits.generale);
 
@@ -71,7 +86,25 @@ app.use("/api", (req, res, next) => {
 
 app.use("/api/v1", apiV1);
 
-app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: VERSION, recuperationCourriel: mailer.configure() }));
+app.get("/api/v1/health", (req, res) =>
+  res.json({
+    ok: true,
+    version: VERSION,
+    recuperationCourriel: mailer.configure(),
+    verificationCourriel: verification.etat(),
+    ...(enMaintenance() ? { maintenance: true } : {}),
+  })
+);
+
+// Disponibilite reelle (pour une sonde externe): verifie que la base repond, sans rien reveler d'autre.
+app.get("/api/v1/ready", async (req, res) => {
+  try {
+    await Promise.race([require("./db").query("SELECT 1"), new Promise((_, rej) => setTimeout(() => rej(new Error("delai")), 3000))]);
+    return res.json({ ok: true });
+  } catch {
+    return res.status(503).json({ ok: false });
+  }
+});
 
 // Gestionnaire d'erreurs generique: ne jamais renvoyer une stack trace au client.
 app.use((err, req, res, next) => {
@@ -93,6 +126,12 @@ if (require.main === module) {
       await purger();
       setInterval(purger, 6 * 60 * 60 * 1000).unref(); // purge reguliere (journal, compteurs, jetons expires)
       await diagnostic();
+      if (enMaintenance()) {
+        console.warn(JSON.stringify({ niveau: "ALERTE", event: "maintenance_active", message: "MAINTENANCE_MODE=true: l'API repond 503. Retire la variable pour reouvrir le service." }));
+      }
+      if (verification.demande() && !mailer.configure()) {
+        console.warn(JSON.stringify({ niveau: "ALERTE", event: "verification_courriel_inactive", message: "EMAIL_VERIFICATION_REQUIRED=true mais le courriel n'est pas configure: la verification est INACTIVE (sinon personne ne pourrait s'inscrire)." }));
+      }
       if (!mailer.configure()) {
         console.warn(JSON.stringify({ niveau: "ALERTE", event: "courriel_non_configure", message: "SMTP_HOST/MAIL_FROM absents: la recuperation de compte par courriel est inactive." }));
       }

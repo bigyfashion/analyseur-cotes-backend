@@ -19,7 +19,7 @@ const Subscription = {
   async findActiveForUser(userId) {
     return db.get(
       `SELECT * FROM subscriptions
-       WHERE user_id = $1 AND statut = 'actif' AND (expire_le IS NULL OR expire_le > horodatage_utc())
+       WHERE user_id = $1 AND statut IN ('actif','annule') AND (expire_le IS NULL OR expire_le > horodatage_utc())
        ORDER BY expire_le DESC NULLS LAST LIMIT 1`,
       [userId]
     );
@@ -41,6 +41,24 @@ const Subscription = {
       [jours, id]
     );
     return Subscription.findById(id);
+  },
+
+  // Essai accorde par un administrateur: acces complet pour N jours, sans paiement (origine 'essai').
+  async accorderEssai(userId, jours) {
+    const sub = await Subscription.create(userId, "mensuelle", "essai");
+    return Subscription.activate(sub.id, jours);
+  },
+
+  // Annulation: l'acces dure jusqu'a la fin de la periode deja couverte (expire_le), puis s'arrete.
+  async annuler(id) {
+    const r = await db.query("UPDATE subscriptions SET statut = 'annule' WHERE id = $1 AND statut = 'actif'", [id]);
+    return r.rowCount === 1;
+  },
+
+  // Remboursement: l'acces s'arrete tout de suite.
+  async rembourser(id) {
+    const r = await db.query("UPDATE subscriptions SET statut = 'rembourse' WHERE id = $1 AND statut IN ('actif','annule','expire')", [id]);
+    return r.rowCount === 1;
   },
 
   async markFailed(id) {

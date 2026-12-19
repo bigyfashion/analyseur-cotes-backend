@@ -46,6 +46,7 @@ const AdminSettings = {
       "INSERT INTO admin_audit_log (admin_id, action, detail_json) VALUES ($1, $2, $3)",
       [adminId, action, JSON.stringify(detail || {})]
     );
+    require("../services/logSink").envoyer({ t: new Date().toISOString(), niveau: "AUDIT", event: action, adminId, ...(detail || {}) });
   },
 
   async listAuditLog(limit = 100) {

@@ -18,14 +18,18 @@ const EVENEMENTS_ALERTE = new Set([
   "courriel_echec",
   "db_privileges_excessifs",
   "db_ssl_non_verifie",
+  "api_quota_80",
+  "api_quota_100",
+  "alerte_test",
+  "maintenance_active",
 ]);
 
-async function alerter(event, detail = {}) {
+async function alerter(event, detail = {}, { ignorerDelai = false } = {}) {
   if (!EVENEMENTS_ALERTE.has(event)) return false;
   const url = process.env.ALERT_WEBHOOK_URL;
   if (!url || !/^https:\/\//i.test(url)) return false;
   const maintenant = Date.now();
-  if (maintenant - (dernier.get(event) || 0) < DELAI_MS) return false;
+  if (!ignorerDelai && maintenant - (dernier.get(event) || 0) < DELAI_MS) return false;
   dernier.set(event, maintenant);
   const texte = `[ALERTE securite] ${event} ${JSON.stringify(detail).slice(0, 400)}`;
   try {
@@ -41,4 +45,4 @@ async function alerter(event, detail = {}) {
   }
 }
 
-module.exports = { alerter, EVENEMENTS_ALERTE };
+module.exports = { alerter, EVENEMENTS_ALERTE, _reinitialiserDelais: () => dernier.clear() };

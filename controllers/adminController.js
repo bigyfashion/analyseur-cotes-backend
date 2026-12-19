@@ -5,6 +5,10 @@ const { logSecurite } = require("../services/securityLog");
 const AdminSettings = require("../models/AdminSettings");
 const AppSettings = require("../models/AppSettings");
 const { isProviderConfigured } = require("../services/payments/registry");
+const Subscription = require("../models/Subscription");
+const Coupon = require("../models/Coupon");
+const apiUsage = require("../services/apiUsage");
+const { alerter } = require("../services/alerts");
 
 async function listPlans(req, res) {
   return res.json({ plans: await AdminSettings.listPlans() });
@@ -110,7 +114,89 @@ async function setUserStatus(req, res) {
   return res.json({ ok: true });
 }
 
+const audit = (adminId, action, detail) => AdminSettings.logAction(adminId, action, detail);
+
+// Profils d'abonnement (lot M): essai, annulation, remboursement. Chaque action est tracee.
+async function accorderEssai(req, res) {
+  const id = parseInt(req.params.id, 10);
+  const { jours } = req.body;
+  const cible = await User.findById(id);
+  if (!cible) return res.status(404).json({ error: "compte introuvable" });
+  const sub = await Subscription.accorderEssai(id, jours);
+  await audit(req.user.sub, "essai_accorde", { userId: id, jours, subscriptionId: sub.id });
+  return res.status(201).json({ subscription: sub });
+}
+
+async function annulerAbonnement(req, res) {
+  const id = parseInt(req.params.id, 10);
+  const sub = await Subscription.findById(id);
+  if (!sub) return res.status(404).json({ error: "abonnement introuvable" });
+  if (!(await Subscription.annuler(id))) return res.status(409).json({ error: "seul un abonnement actif peut etre annule" });
+  await audit(req.user.sub, "abonnement_annule", { subscriptionId: id, userId: sub.user_id });
+  return res.json({ ok: true, accesJusquau: sub.expire_le });
+}
+
+async function rembourserAbonnement(req, res) {
+  const id = parseInt(req.params.id, 10);
+  const sub = await Subscription.findById(id);
+  if (!sub) return res.status(404).json({ error: "abonnement introuvable" });
+  if (!(await Subscription.rembourser(id))) return res.status(409).json({ error: "cet abonnement ne peut pas etre rembourse dans son etat actuel" });
+  await audit(req.user.sub, "abonnement_rembourse", { subscriptionId: id, userId: sub.user_id });
+  return res.json({ ok: true });
+}
+
+// Rectification d'un resultat: ajoute une ligne (le resultat initial reste intact).
+async function rectifierResultat(req, res) {
+  const couponId = parseInt(req.params.id, 10);
+  try {
+    const ligne = await Coupon.rectifier(couponId, req.body.gagne, req.body.motif, req.user.sub);
+    await audit(req.user.sub, "coupon_rectifie", { couponId, de: ligne.ancien_gagne, vers: ligne.nouveau_gagne, motif: req.body.motif, empreinte: ligne.empreinte });
+    await logSecurite("coupon_rectifie", req, { userId: req.user.sub, detail: { couponId } });
+    return res.status(201).json({ rectification: ligne });
+  } catch (e) {
+    if (e.statut) return res.status(e.statut).json({ error: e.message });
+    throw e;
+  }
+}
+
+async function traceCoupon(req, res) {
+  const t = await Coupon.trace(parseInt(req.params.id, 10));
+  if (!t) return res.status(404).json({ error: "coupon introuvable" });
+  return res.json(t);
+}
+
+async function usageApi(req, res) {
+  return res.json(await apiUsage.tableauDeBord());
+}
+
+async function setLimitesApi(req, res) {
+  const { quotaJourUtilisateur, budgetMensuel, alertePourcent } = req.body;
+  if (quotaJourUtilisateur !== undefined) await AppSettings.set("odds_quota_jour_utilisateur", String(quotaJourUtilisateur), req.user.sub);
+  if (budgetMensuel !== undefined) await AppSettings.set("odds_budget_mensuel", String(budgetMensuel), req.user.sub);
+  if (alertePourcent !== undefined) await AppSettings.set("odds_alerte_pourcent", String(alertePourcent), req.user.sub);
+  return res.json({ limites: await apiUsage.limites() });
+}
+
+// Envoie une alerte de test au webhook configure (au plus une par minute), pour verifier la chaine d'alertes.
+let dernierTest = 0;
+async function testerAlerte(req, res) {
+  if (Date.now() - dernierTest < 60000) return res.status(429).json({ error: "un test par minute au maximum" });
+  dernierTest = Date.now();
+  const configure = !!(process.env.ALERT_WEBHOOK_URL && /^https:\/\//i.test(process.env.ALERT_WEBHOOK_URL));
+  const envoye = configure ? await alerter("alerte_test", { par: req.user.sub }, { ignorerDelai: true }) : false;
+  await audit(req.user.sub, "alerte_testee", { configure, envoye });
+  return res.json({ webhookConfigure: configure, envoye });
+}
+
 module.exports = {
+  accorderEssai,
+  annulerAbonnement,
+  rembourserAbonnement,
+  rectifierResultat,
+  traceCoupon,
+  usageApi,
+  setLimitesApi,
+  testerAlerte,
   listUsers,
   setUserRole,
   setUserStatus,

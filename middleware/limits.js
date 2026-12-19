@@ -76,6 +76,18 @@ module.exports = {
     },
     { enBase: true }
   ),
+  // Verification du courriel (lot K): lien utilise 10 fois / 15 min par IP; renvoi 5 / 15 min par IP et 3 / heure par courriel
+  verificationIp: limiteur("verification_ip", { max: 10 }, { enBase: true }),
+  renvoiVerificationIp: limiteur("renvoi_verification_ip", { max: 5 }, { enBase: true }),
+  renvoiVerificationCourriel: limiteur(
+    "renvoi_verification_courriel",
+    {
+      windowMs: 60 * 60 * 1000,
+      max: 3,
+      keyGenerator: (req) => "courriel:" + empreinteCourriel(req.body && typeof req.body.email === "string" ? req.body.email : ""),
+    },
+    { enBase: true }
+  ),
   // Utilisation d'un jeton de recuperation: 10 essais / 15 min par IP
   reinitialisationIp: limiteur("reinitialisation_ip", { max: 10 }, { enBase: true }),
   // Double authentification: 10 essais / 15 min par IP et 5 echecs / 15 min par compte
@@ -85,5 +97,6 @@ module.exports = {
   compteSensible: limiteur("compte_sensible", { max: 10 }, { enBase: true }),
   // Actions d'administration sensibles (changement de role, suspension)
   adminSensible: limiteur("admin_sensible", { max: 30 }, { enBase: true }),
+  relaisCotes: limiteur("relais_cotes", { max: 120 }),
   webhooks: limiteur("webhooks", { max: 120 }),
 };

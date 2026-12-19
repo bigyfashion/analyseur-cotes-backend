@@ -8,6 +8,7 @@ const admin = require("../controllers/adminController");
 const payments = require("../controllers/paymentsController");
 const setup = require("../controllers/setupController");
 const account = require("../controllers/accountController");
+const odds = require("../controllers/oddsController");
 const { requireAuth, requireRole, exigerMfaAdmin } = require("../middleware/auth");
 const limits = require("../middleware/limits");
 const { validate, estTexte, courriel, courrielSouple, motDePasse, body, param } = require("../middleware/validate");
@@ -29,6 +30,8 @@ router.post(
   limits.connexionCompte,
   a(auth.login)
 );
+router.post("/auth/verify-email", limits.verificationIp, validate([estTexte("token", { min: 20, max: 200 })]), a(account.verifierCourriel));
+router.post("/auth/resend-verification", limits.renvoiVerificationIp, validate([courrielSouple()]), limits.renvoiVerificationCourriel, a(account.renvoyerVerification));
 router.post("/auth/refresh", limits.renouvellement, validate([estTexte("refreshToken", { min: 20, max: 2000 })]), a(auth.refresh));
 router.post("/auth/logout", requireAuth, a(auth.logout));
 
@@ -97,6 +100,10 @@ router.post(
     body("probabiliteCombinee").isFloat({ gt: 0, max: 1 }).withMessage("probabilite entre 0 et 1"),
     body("selections").isArray({ min: 1, max: 30 }).withMessage("1 a 30 selections"),
     body("selections.*").isObject().withMessage("selection invalide"),
+    body("cotesSnapshot")
+      .optional()
+      .custom((v) => v !== null && typeof v === "object" && JSON.stringify(v).length <= 8000)
+      .withMessage("cotesSnapshot: objet ou liste de 8000 caracteres maximum"),
     body("premierCoupEnvoi")
       .isString()
       .bail()
@@ -111,6 +118,9 @@ router.post(
   validate([body("couponId").isInt({ min: 1 }).withMessage("couponId invalide"), body("gagne").isBoolean({ strict: true }).withMessage("gagne doit etre vrai ou faux")]),
   a(coupons.recordResult)
 );
+
+// Relais serveur des cotes (desactive tant que ODDS_PROXY_ENABLED n'est pas "true"): voir docs/ARCHITECTURE_ODDS_API.md
+router.get("/odds/*", limits.relaisCotes, requireAuth, a(odds.relais));
 
 // --- Administration ---
 router.get("/admin/users", ...admOnly, a(admin.listUsers));
@@ -128,6 +138,40 @@ router.put(
   validate([param("id").isInt({ min: 1 }).withMessage("id invalide"), body("statut").isIn(["actif", "suspendu"]).withMessage("statut invalide")]),
   a(admin.setUserStatus)
 );
+router.post(
+  "/admin/users/:id/essai",
+  limits.adminSensible,
+  ...admOnly,
+  validate([param("id").isInt({ min: 1 }).withMessage("id invalide"), body("jours").isInt({ min: 1, max: 30 }).withMessage("jours: entier de 1 a 30")]),
+  a(admin.accorderEssai)
+);
+router.post("/admin/subscriptions/:id/annuler", limits.adminSensible, ...admOnly, validate([param("id").isInt({ min: 1 }).withMessage("id invalide")]), a(admin.annulerAbonnement));
+router.post("/admin/subscriptions/:id/rembourser", limits.adminSensible, ...admOnly, validate([param("id").isInt({ min: 1 }).withMessage("id invalide")]), a(admin.rembourserAbonnement));
+router.post(
+  "/admin/coupons/:id/rectification",
+  limits.adminSensible,
+  ...admOnly,
+  validate([
+    param("id").isInt({ min: 1 }).withMessage("id invalide"),
+    body("gagne").isBoolean({ strict: true }).withMessage("gagne doit etre vrai ou faux"),
+    body("motif").isString().bail().trim().isLength({ min: 10, max: 500 }).withMessage("motif obligatoire (10 a 500 caracteres)"),
+  ]),
+  a(admin.rectifierResultat)
+);
+router.get("/admin/coupons/:id/trace", ...admOnly, validate([param("id").isInt({ min: 1 }).withMessage("id invalide")]), a(admin.traceCoupon));
+router.get("/admin/api-usage", ...admOnly, a(admin.usageApi));
+router.put(
+  "/admin/api-limits",
+  limits.adminSensible,
+  ...admOnly,
+  validate([
+    body("quotaJourUtilisateur").optional().isInt({ min: 0, max: 100000 }).withMessage("0 a 100000"),
+    body("budgetMensuel").optional().isInt({ min: 0, max: 10000000 }).withMessage("0 a 10000000"),
+    body("alertePourcent").optional().isInt({ min: 1, max: 99 }).withMessage("1 a 99"),
+  ]),
+  a(admin.setLimitesApi)
+);
+router.post("/admin/alerts/test", limits.adminSensible, ...admOnly, a(admin.testerAlerte));
 router.get("/admin/plans", ...admOnly, a(admin.listPlans));
 router.put(
   "/admin/plans",

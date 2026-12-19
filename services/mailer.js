@@ -67,6 +67,25 @@ module.exports = {
         `Si tu n'es pas à l'origine de cette demande, ignore ce message: ton mot de passe actuel reste valide.${signature}`,
     });
   },
+  courrielVerification(to, jeton) {
+    const lien = `${urlApp()}/#verification=${jeton}`;
+    return envoyer({
+      to,
+      subject: "Confirme ton adresse courriel",
+      text:
+        `Bonjour,\n\nPour terminer ton inscription, ouvre ce lien dans les 24 heures (il ne sert qu'une fois):\n\n${lien}\n\n` +
+        `Si tu n'as pas demandé ce compte, ignore ce message: rien ne sera créé à ton nom.${signature}`,
+    });
+  },
+  courrielCompteExistant(to) {
+    return envoyer({
+      to,
+      subject: "Tu as déjà un compte",
+      text:
+        `Bonjour,\n\nQuelqu'un (peut-être toi) a tenté de créer un compte avec cette adresse, mais elle a déjà un compte.\n\n` +
+        `Si c'était toi, connecte-toi, ou utilise « Mot de passe oublié ? » si tu as oublié ton mot de passe. Sinon, ignore ce message.${signature}`,
+    });
+  },
   courrielMotDePasseModifie(to) {
     return envoyer({
       to,

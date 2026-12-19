@@ -8,14 +8,15 @@ const { logSecurite } = require("../services/securityLog");
 const { empreinteCourriel } = require("../middleware/limits");
 const totp = require("../services/totp");
 const mailer = require("../services/mailer");
+const verification = require("../services/verificationCourriel");
 
 const DUREE_RECUPERATION_MIN = 30;
 const sha256 = (t) => crypto.createHash("sha256").update(String(t)).digest("hex");
 
-async function emettreJetons(user, mfa) {
+async function emettreJetons(user, mfa, rn = 0) {
   const jti = RefreshToken.newJti();
   await RefreshToken.create(jti, user.id, mfa ? 1 : 0);
-  return { accessToken: signAccessToken(user, mfa), refreshToken: signRefreshToken(user, jti, mfa) };
+  return { accessToken: signAccessToken(user, mfa, rn), refreshToken: signRefreshToken(user, jti, mfa, rn) };
 }
 
 // Coupe toutes les sessions du compte (jetons d'acces via token_version, jetons de renouvellement).
@@ -90,6 +91,8 @@ async function resetPasswordAvecJeton(req, res) {
   await User.setPassword(user.id, newPassword); // augmente token_version
   await RefreshToken.revokeAllForUser(user.id);
   await db.query("UPDATE password_reset_tokens SET used_at = horodatage_utc() WHERE user_id = $1 AND used_at IS NULL", [user.id]);
+  // Le lien est arrive dans la boite du proprietaire de l'adresse: le courriel est donc prouve.
+  await db.query("UPDATE users SET courriel_verifie_at = horodatage_utc(), courriel_verifie_via = 'lien' WHERE id = $1 AND courriel_verifie_at IS NULL", [user.id]);
   await logSecurite("recuperation_compte_ok", req, { userId: user.id });
   mailer.courrielMotDePasseModifie(user.email).catch(() => {});
   return res.json({ ok: true });
@@ -101,7 +104,10 @@ async function resetPasswordAvecJeton(req, res) {
 async function changePassword(req, res) {
   const { currentPassword, newPassword } = req.body;
   const user = await User.findById(req.user.sub);
-  if (!(await User.verifyPassword(user, currentPassword))) {
+  // Seule une session "a renouveler" (ancien mot de passe de plus de 72 octets) peut presenter l'ancien
+  // mot de passe en entier: la comparaison tronquee a deja eu lieu a la connexion.
+  const mdp = await User.verifierMotDePasse(user, currentPassword);
+  if (!mdp.ok || (mdp.tronque && !req.user.renouveler)) {
     await logSecurite("login_echec", req, { userId: user.id, detail: { cible: empreinteCourriel(user.email), contexte: "changement_mot_de_passe" } });
     return res.status(401).json({ error: "mot de passe actuel incorrect" });
   }
@@ -112,7 +118,30 @@ async function changePassword(req, res) {
   mailer.courrielMotDePasseModifie(user.email).catch(() => {});
   // La session courante reste ouverte: nouveaux jetons, meme niveau d'authentification.
   const frais = await User.findById(user.id);
-  return res.json({ ok: true, ...(await emettreJetons(frais, req.user.mfa)) });
+  return res.json({ ok: true, ...(await emettreJetons(frais, req.user.mfa, 0)) });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Verification du courriel (lot K)
+// ---------------------------------------------------------------------------------------------
+async function verifierCourriel(req, res) {
+  const { token } = req.body;
+  const user = await verification.consommer(token);
+  if (!user) {
+    await logSecurite("verification_jeton_invalide", req);
+    return res.status(400).json({ error: "lien invalide ou expire, redemande un nouveau lien" });
+  }
+  // Acces gratuit de la phase sans paiement, donne maintenant que l'adresse est prouvee.
+  await require("./authController").accorderAccesGratuitSiBesoin(user);
+  await logSecurite("courriel_verifie", req, { userId: user.id });
+  return res.json({ ok: true });
+}
+
+// Reponse identique dans tous les cas; l'envoi est controle (2 minutes d'intervalle, 5 par jour).
+async function renvoyerVerification(req, res) {
+  res.json({ ok: true, message: verification.MESSAGE_NEUTRE });
+  if (!verification.active()) return;
+  setImmediate(() => verification.renvoyer(req, req.body.email).catch((e) => console.error("renvoi verification:", e.message)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -127,6 +156,8 @@ function genererCodesSecours() {
   return codes;
 }
 const normaliserCodeSecours = (c) => String(c).toUpperCase().replace(/[^A-Z2-7]/g, "");
+// Les nouveaux codes sont enregistres avec une empreinte a cle (HMAC); les anciens (SHA-256 simple) restent acceptes.
+const empreintesCode = (norm) => [totp.empreinteCodeSecours(norm), sha256(norm)];
 
 // Verifie un code TOTP (anti-rejeu: un pas deja utilise est refuse) ou un code de secours (usage unique).
 async function verifierSecondFacteur(user, code) {
@@ -146,8 +177,8 @@ async function verifierSecondFacteur(user, code) {
   const norm = normaliserCodeSecours(propre);
   if (norm.length === 10) {
     const r = await db.query(
-      "UPDATE mfa_recovery_codes SET used_at = horodatage_utc() WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL",
-      [user.id, sha256(norm)]
+      "UPDATE mfa_recovery_codes SET used_at = horodatage_utc() WHERE user_id = $1 AND code_hash = ANY($2) AND used_at IS NULL",
+      [user.id, empreintesCode(norm)]
     );
     if (r.rowCount === 1) {
       await logSecurite("mfa_code_secours_utilise", null, { userId: user.id });
@@ -183,7 +214,7 @@ async function mfaActivate(req, res) {
   const codes = genererCodesSecours();
   await db.query("DELETE FROM mfa_recovery_codes WHERE user_id = $1", [user.id]);
   for (const c of codes) {
-    await db.query("INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)", [user.id, sha256(normaliserCodeSecours(c))]);
+    await db.query("INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)", [user.id, totp.empreinteCodeSecours(normaliserCodeSecours(c))]);
   }
   await db.query("UPDATE users SET mfa_active = 1, mfa_dernier_pas = $1 WHERE id = $2", [pas, user.id]);
   await coupterSessions(user.id); // les autres sessions n'ont pas passe le 2e facteur
@@ -210,7 +241,8 @@ async function mfaVerify(req, res) {
     await logSecurite("mfa_echec", req, { userId: user.id, detail: { contexte: "connexion" } });
     return refuse();
   }
-  return res.json({ user: User.toPublic(user), ...(await emettreJetons(user, 1)) });
+  const rn = payload.rn === 1 ? 1 : 0;
+  return res.json({ user: User.toPublic(user), ...(rn ? { motDePasseARenouveler: true } : {}), ...(await emettreJetons(user, 1, rn)) });
 }
 
 async function mfaDisable(req, res) {
@@ -239,5 +271,7 @@ module.exports = {
   mfaActivate,
   mfaVerify,
   mfaDisable,
+  verifierCourriel,
+  renvoyerVerification,
   emettreJetons,
 };

@@ -87,4 +87,13 @@ function dechiffrer(valeur) {
   return Buffer.concat([d.update(enc), d.final()]).toString("utf8");
 }
 
-module.exports = { genererSecret, verifier, codePourPas, uriOtpauth, chiffrer, dechiffrer, base32Encode, base32Decode };
+// Empreinte des codes de secours: HMAC-SHA256 avec une cle du serveur (derivee de la meme source, mais
+// distincte). Un code de secours n'a que ~50 bits: un simple SHA-256 se retrouverait par force brute si la
+// base fuyait; avec la cle du serveur, la base seule ne suffit pas.
+function empreinteCodeSecours(codeNormalise) {
+  const source = process.env.MFA_ENCRYPTION_KEY || process.env.JWT_SECRET || "";
+  const cle = Buffer.from(crypto.hkdfSync("sha256", source, "analyseur-mfa", "empreinte-codes-secours", 32));
+  return "h1:" + crypto.createHmac("sha256", cle).update(codeNormalise).digest("hex");
+}
+
+module.exports = { empreinteCodeSecours, genererSecret, verifier, codePourPas, uriOtpauth, chiffrer, dechiffrer, base32Encode, base32Decode };

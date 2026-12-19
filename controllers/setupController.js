@@ -29,6 +29,10 @@ function jetonValide(recu) {
 // courriel ni service externe. Ne change ni le role ni l'abonnement du compte, mais coupe
 // toutes les sessions deja ouvertes sur ce compte. Chaque usage est journalise.
 async function resetPassword(req, res) {
+  // Retrait definitif du SETUP_TOKEN (voir docs/AUTHENTIFICATION.md): la route disparait.
+  if (process.env.SETUP_DESACTIVE === "true") {
+    return res.status(404).json({ error: "route introuvable" });
+  }
   if (!process.env.SETUP_TOKEN) {
     await logSecurite("setup_non_configure", req);
     return res.status(503).json({ error: "SETUP_TOKEN n'est pas configure sur le serveur" });
