@@ -54,7 +54,8 @@ async function auditLog(req, res) {
 
 async function securityLog(req, res) {
   const journal = await db.all("SELECT * FROM security_log ORDER BY id DESC LIMIT 200");
-  return res.json({ journal });
+  // etat de l'envoi externe: actif ou non, evenements en attente, envoyes, perdus (service injoignable)
+  return res.json({ journal, journalExterne: require("../services/logSink").etat() });
 }
 
 async function getSettings(req, res) {
