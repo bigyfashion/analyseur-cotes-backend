@@ -1,6 +1,7 @@
 // Diagnostic ecrit dans les journaux au demarrage: chiffrement de la connexion a la base et
 // privileges du compte de base de donnees. Aucune adresse, aucun mot de passe n'est affiche.
 const db = require("./index");
+const { alerter } = require("../services/alerts");
 
 async function diagnostic() {
   const info = { niveau: "INFO", event: "db_diagnostic" };
@@ -34,9 +35,11 @@ async function diagnostic() {
     console.log(JSON.stringify(info));
     if (info.connexion_chiffree && !info.certificat_verifie) {
       console.warn(JSON.stringify({ niveau: "ALERTE", event: "db_ssl_non_verifie", message: "La connexion a la base est chiffree mais le certificat du serveur n'est pas verifie (voir DATABASE_SSL_VERIFY dans le README)." }));
+      alerter("db_ssl_non_verifie", {}).catch(() => {});
     }
     if (r && r.rolsuper) {
       console.warn(JSON.stringify({ niveau: "ALERTE", event: "db_privileges_excessifs", message: "Le compte de base est superutilisateur: cree un compte limite (voir docs/MOINDRE_PRIVILEGE.md)." }));
+      alerter("db_privileges_excessifs", {}).catch(() => {});
     }
     return info;
   } catch (e) {

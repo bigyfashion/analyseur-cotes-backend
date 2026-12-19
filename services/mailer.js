@@ -3,6 +3,7 @@
 // (adresse du site, utilisee dans les liens). Tant qu'elles ne sont pas definies, rien n'est envoye:
 // la recuperation par courriel reste inactive et le serveur le signale dans ses journaux.
 // Aucun mot de passe ni jeton n'est ecrit dans les journaux.
+const { alerter } = require("./alerts");
 let transport = null;
 
 function configure() {
@@ -45,6 +46,7 @@ async function envoyer({ to, subject, text }) {
     return true;
   } catch (e) {
     console.error(JSON.stringify({ niveau: "ALERTE", event: "courriel_echec", message: String(e.message).slice(0, 200) }));
+    alerter("courriel_echec", {}).catch(() => {});
     return false;
   }
 }

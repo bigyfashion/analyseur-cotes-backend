@@ -10,7 +10,6 @@ const EVENEMENTS_ALERTE = new Set([
   "setup_reinitialisation_ok",
   "setup_jeton_invalide",
   "rafale_echecs_connexion",
-  "mfa_echec_rafale",
   "compte_suspendu",
   "role_modifie",
   "mfa_desactive",
