@@ -1,0 +1,49 @@
+# MODELE de service QA (Render Blueprint). Ce fichier ne cree RIEN tant que tu ne l'importes pas toi-meme dans Render.
+# Les secrets ne sont jamais ecrits ici: sync:false = Render demande la valeur dans son tableau de bord.
+# Offre gratuite indiquee; aucune offre payante n'est demandee. Une base QA gratuite expire apres une periode limitee chez Render:
+# verifie les conditions actuelles avant de l'utiliser. Aucune souscription payante sans autorisation du proprietaire.
+services:
+  - type: web
+    name: analyseur-cotes-backend-qa
+    runtime: node
+    plan: free
+    branchName: qa
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /api/v1/ready
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONNEMENT
+        value: qa
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_SSL_VERIFY
+        value: "true"
+      - key: EMAIL_VERIFICATION_REQUIRED
+        value: "true"
+      - key: ADMIN_MFA_REQUIRED
+        value: "true"
+      - key: ODDS_PROXY_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: SETUP_TOKEN
+        sync: false
+      - key: MFA_ENCRYPTION_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: ALERT_WEBHOOK_URL
+        sync: false

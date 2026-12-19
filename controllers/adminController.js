@@ -41,7 +41,7 @@ async function setPaymentMethodActive(req, res) {
 
 async function listSubscribers(req, res) {
   const rows = await db.all(
-    `SELECT u.id, u.email, s.plan_periodicite, s.statut, s.debute_le, s.expire_le
+    `SELECT u.id, u.email, s.id AS subscription_id, s.plan_periodicite, s.statut, s.debute_le, s.expire_le
      FROM users u JOIN subscriptions s ON s.user_id = u.id
      ORDER BY s.created_at DESC, s.id DESC LIMIT 200`
   );
