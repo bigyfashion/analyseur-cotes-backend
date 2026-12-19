@@ -1,4 +1,7 @@
 const db = require("../db");
+const User = require("../models/User");
+const RefreshToken = require("../models/RefreshToken");
+const { logSecurite } = require("../services/securityLog");
 const AdminSettings = require("../models/AdminSettings");
 const AppSettings = require("../models/AppSettings");
 const { isProviderConfigured } = require("../services/payments/registry");
@@ -62,7 +65,55 @@ async function setSettings(req, res) {
   return res.json({ paiementRequis });
 }
 
+async function listUsers(req, res) {
+  return res.json({ utilisateurs: await User.listerPourAdmin() });
+}
+
+// Retrograder ou suspendre un compte prend effet tout de suite: le role est relu en base a chaque
+// requete, et les sessions du compte sont en plus coupees (jetons d'acces et de renouvellement).
+async function setUserRole(req, res) {
+  const id = parseInt(req.params.id, 10);
+  const { role } = req.body;
+  const cible = await User.findById(id);
+  if (!cible) return res.status(404).json({ error: "compte introuvable" });
+  if (id === req.user.sub) return res.status(400).json({ error: "tu ne peux pas modifier ton propre role" });
+  if (cible.role === "administrateur" && role !== "administrateur" && (await User.compterAdminsActifs(id)) < 1) {
+    return res.status(400).json({ error: "il doit rester au moins un administrateur actif" });
+  }
+  if (cible.role === role) return res.json({ ok: true, inchange: true });
+  await User.setRole(id, role);
+  await RefreshToken.revokeAllForUser(id);
+  await db.query("INSERT INTO admin_audit_log (admin_id, action, detail_json) VALUES ($1, $2, $3)", [
+    req.user.sub, "role_modifie", JSON.stringify({ userId: id, de: cible.role, vers: role }),
+  ]);
+  await logSecurite("role_modifie", req, { userId: req.user.sub, detail: { cibleId: id, de: cible.role, vers: role } });
+  return res.json({ ok: true });
+}
+
+async function setUserStatus(req, res) {
+  const id = parseInt(req.params.id, 10);
+  const { statut } = req.body;
+  const cible = await User.findById(id);
+  if (!cible) return res.status(404).json({ error: "compte introuvable" });
+  if (id === req.user.sub) return res.status(400).json({ error: "tu ne peux pas suspendre ton propre compte" });
+  if (statut === "suspendu" && cible.role === "administrateur" && (await User.compterAdminsActifs(id)) < 1) {
+    return res.status(400).json({ error: "il doit rester au moins un administrateur actif" });
+  }
+  if (cible.statut_compte === statut) return res.json({ ok: true, inchange: true });
+  await User.setStatut(id, statut);
+  await RefreshToken.revokeAllForUser(id);
+  const action = statut === "suspendu" ? "compte_suspendu" : "compte_reactive";
+  await db.query("INSERT INTO admin_audit_log (admin_id, action, detail_json) VALUES ($1, $2, $3)", [
+    req.user.sub, action, JSON.stringify({ userId: id }),
+  ]);
+  await logSecurite(action, req, { userId: req.user.sub, detail: { cibleId: id } });
+  return res.json({ ok: true });
+}
+
 module.exports = {
+  listUsers,
+  setUserRole,
+  setUserStatus,
   listPlans,
   setPlanPrice,
   listPaymentMethods,

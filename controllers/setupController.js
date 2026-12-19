@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const User = require("../models/User");
 const RefreshToken = require("../models/RefreshToken");
 const { logSecurite } = require("../services/securityLog");
+const mailer = require("../services/mailer");
 
 if (process.env.SETUP_TOKEN && process.env.SETUP_TOKEN.length < 32) {
   console.warn(
@@ -45,6 +46,7 @@ async function resetPassword(req, res) {
   await User.setPassword(user.id, newPassword); // augmente aussi token_version
   await RefreshToken.revokeAllForUser(user.id);
   await logSecurite("setup_reinitialisation_ok", req, { userId: user.id });
+  mailer.courrielMotDePasseModifie(user.email).catch(() => {});
   return res.json({ ok: true, email: user.email });
 }
 

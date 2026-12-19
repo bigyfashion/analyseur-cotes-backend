@@ -3,6 +3,7 @@
 // importants, dans la table security_log (consultable par l'administrateur).
 // Jamais de mot de passe, de jeton ni de corps de requete dans le journal.
 const db = require("../db");
+const { alerter } = require("./alerts");
 
 const ENREGISTRES_EN_BASE = new Set([
   "login_echec",
@@ -14,7 +15,27 @@ const ENREGISTRES_EN_BASE = new Set([
   "mot_de_passe_modifie",
   "deconnexion",
   "trop_de_requetes",
+  "recuperation_demandee",
+  "recuperation_compte_ok",
+  "recuperation_jeton_invalide",
+  "mot_de_passe_change",
+  "mfa_active",
+  "mfa_desactive",
+  "mfa_echec",
+  "mfa_code_secours_utilise",
+  "compte_suspendu",
+  "compte_reactive",
+  "role_modifie",
+  "acces_refuse_role",
 ]);
+
+// Duree de conservation du journal en base (jours). 90 par defaut: assez pour retrouver une
+// attaque lente ou un incident signale tardivement, sans garder indefiniment des adresses IP
+// (donnees personnelles). Modifiable par SECURITY_LOG_RETENTION_DAYS (30 a 365).
+function retentionJours() {
+  const n = parseInt(process.env.SECURITY_LOG_RETENTION_DAYS || "90", 10);
+  return Number.isFinite(n) ? Math.min(365, Math.max(30, n)) : 90;
+}
 
 function ipDe(req) {
   return (req && (req.ip || (req.socket && req.socket.remoteAddress))) || null;
@@ -23,6 +44,7 @@ function ipDe(req) {
 async function logSecurite(event, req, { userId = null, detail = {} } = {}) {
   const ligne = { t: new Date().toISOString(), niveau: "SECURITE", event, ip: ipDe(req), userId, ...detail };
   console.log(JSON.stringify(ligne));
+  alerter(event, { userId, ...detail }).catch(() => {});
   if (!ENREGISTRES_EN_BASE.has(event)) return;
   try {
     await db.query("INSERT INTO security_log (event, ip, user_id, detail_json) VALUES ($1, $2, $3, $4)", [
@@ -49,6 +71,7 @@ async function verifierRafaleEchecs(req, emailHash) {
     );
     if (r && (r.n === 5 || r.n === 20)) {
       console.warn(JSON.stringify({ t: new Date().toISOString(), niveau: "ALERTE", event: "rafale_echecs_connexion", echecs_15min: r.n, cible: emailHash }));
+      alerter("rafale_echecs_connexion", { echecs_15min: r.n, cible: emailHash }).catch(() => {});
     }
   } catch {
     /* sans importance */
@@ -58,12 +81,17 @@ async function verifierRafaleEchecs(req, emailHash) {
 async function purger() {
   try {
     await db.query(
-      "DELETE FROM security_log WHERE created_at < to_char((now() AT TIME ZONE 'UTC') - interval '90 days', 'YYYY-MM-DD HH24:MI:SS')"
+      "DELETE FROM security_log WHERE created_at < to_char((now() AT TIME ZONE 'UTC') - make_interval(days => $1), 'YYYY-MM-DD HH24:MI:SS')",
+      [retentionJours()]
     );
     await db.query("DELETE FROM refresh_tokens WHERE expires_at < horodatage_utc()");
+    await db.query("DELETE FROM rate_limits WHERE reset_at < now() - interval '1 hour'");
+    await db.query(
+      "DELETE FROM password_reset_tokens WHERE expires_at < to_char((now() AT TIME ZONE 'UTC') - interval '7 days', 'YYYY-MM-DD HH24:MI:SS')"
+    );
   } catch (e) {
     console.error("purge du journal:", e.message);
   }
 }
 
-module.exports = { logSecurite, verifierRafaleEchecs, purger };
+module.exports = { logSecurite, verifierRafaleEchecs, purger, retentionJours };

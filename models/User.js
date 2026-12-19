@@ -36,16 +36,41 @@ const User = {
   },
 
   // user peut etre undefined (courriel inconnu): on compare alors au faux hachage.
+  // bcrypt ne lit que les 72 premiers octets: sans cette garde, "motdepasse72octets" + n'importe quoi
+  // ouvrirait le compte. Au-dela de 72 octets on refuse (apres le meme travail, pour le meme temps).
   async verifyPassword(user, plainPassword) {
-    const ok = await bcrypt.compare(plainPassword, user ? user.password_hash : FAUX_HASH);
-    return !!user && ok;
+    const trop_long = Buffer.byteLength(String(plainPassword), "utf8") > 72;
+    const ok = await bcrypt.compare(trop_long ? "" : plainPassword, user && !trop_long ? user.password_hash : FAUX_HASH);
+    return !!user && !trop_long && ok;
   },
 
-  // Jamais renvoyer password_hash ni token_version au client
+  // Jamais renvoyer password_hash, token_version ni les secrets de double authentification au client
   toPublic(user) {
     if (!user) return null;
-    const { password_hash, token_version, ...pub } = user;
-    return pub;
+    const { password_hash, token_version, mfa_secret_enc, mfa_dernier_pas, ...pub } = user;
+    return { ...pub, mfa_active: !!pub.mfa_active };
+  },
+
+  async setStatut(id, statut) {
+    await db.query("UPDATE users SET statut_compte = $1, token_version = token_version + 1 WHERE id = $2", [statut, id]);
+  },
+
+  async setRole(id, role) {
+    await db.query("UPDATE users SET role = $1, token_version = token_version + 1 WHERE id = $2", [role, id]);
+  },
+
+  async compterAdminsActifs(sauf = null) {
+    const r = await db.get(
+      "SELECT count(*)::int AS n FROM users WHERE role = 'administrateur' AND statut_compte = 'actif' AND ($1::int IS NULL OR id <> $1)",
+      [sauf]
+    );
+    return r.n;
+  },
+
+  async listerPourAdmin() {
+    return db.all(
+      "SELECT id, email, role, statut_compte, mfa_active, created_at FROM users ORDER BY id DESC LIMIT 500"
+    );
   },
 };
 

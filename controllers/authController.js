@@ -2,17 +2,18 @@ const User = require("../models/User");
 const Subscription = require("../models/Subscription");
 const AppSettings = require("../models/AppSettings");
 const RefreshToken = require("../models/RefreshToken");
-const { signAccessToken, signRefreshToken, verifyToken } = require("../middleware/auth");
+const { signAccessToken, signRefreshToken, signMfaToken, verifyToken } = require("../middleware/auth");
 const { logSecurite, verifierRafaleEchecs } = require("../services/securityLog");
 const { empreinteCourriel } = require("../middleware/limits");
 
 const DUREE_ACCES_GRATUIT_JOURS = 365; // phase "V26 sans paiement"; ajustable via /admin/settings plus tard
 
 // Emet une paire de jetons et enregistre le jeton de renouvellement cote serveur.
-async function emettreJetons(user) {
+// mfa=1 si la session a passe la double authentification.
+async function emettreJetons(user, mfa = 0) {
   const jti = RefreshToken.newJti();
-  await RefreshToken.create(jti, user.id);
-  return { accessToken: signAccessToken(user), refreshToken: signRefreshToken(user, jti) };
+  await RefreshToken.create(jti, user.id, mfa ? 1 : 0);
+  return { accessToken: signAccessToken(user, mfa), refreshToken: signRefreshToken(user, jti, mfa) };
 }
 
 async function register(req, res) {
@@ -54,6 +55,15 @@ async function login(req, res) {
     // Message identique que l'email existe ou non: n'aide pas a enumerer les comptes
     return res.status(401).json({ error: "identifiants invalides" });
   }
+  // Le mot de passe est correct: on peut maintenant dire que le compte est suspendu.
+  if (user.statut_compte !== "actif") {
+    await logSecurite("login_compte_suspendu", req, { userId: user.id });
+    return res.status(403).json({ error: "compte suspendu", code: "compte_suspendu" });
+  }
+  // Compte avec double authentification: aucun jeton de session avant le 2e facteur.
+  if (user.mfa_active) {
+    return res.json({ mfaRequired: true, mfaToken: signMfaToken(user) });
+  }
   // Phase sans paiement: un compte existant sans abonnement actif (ou expire) recoit l'acces gratuit.
   let subscription = (await Subscription.findActiveForUser(user.id)) || null;
   if (!subscription && !(await AppSettings.paiementRequis())) {
@@ -85,7 +95,7 @@ async function refresh(req, res) {
   if (!rec || rec.expire || rec.user_id !== payload.sub) return refuse();
 
   const user = await User.findById(payload.sub);
-  if (!user || user.token_version !== payload.tv) return refuse();
+  if (!user || user.token_version !== payload.tv || user.statut_compte !== "actif") return refuse();
 
   if (rec.used_at) {
     if (!rec.dans_la_grace) {
@@ -97,7 +107,7 @@ async function refresh(req, res) {
   }
   if (!(await RefreshToken.consume(payload.jti))) return refuse(); // course perdue: quelqu'un l'a pris juste avant
 
-  return res.json(await emettreJetons(user));
+  return res.json(await emettreJetons(user, rec.mfa));
 }
 
 // Deconnexion de partout: coupe toutes les sessions du compte (jetons d'acces compris).

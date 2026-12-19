@@ -1,6 +1,6 @@
 {
   "name": "analyseur-cotes-de-paris-backend",
-  "version": "26.3.2",
+  "version": "26.4.0",
   "private": true,
   "description": "Backend V26 (comptes, abonnements, paiement) de l'Analyseur de cotes de paris. Les passerelles de paiement sont stubbees tant que les cles marchandes reelles ne sont pas fournies.",
   "main": "server.js",
@@ -18,6 +18,7 @@
     "express-validator": "^7.2.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^10.6.7",
     "pg": "^8.13.1"
   },
   "engines": {

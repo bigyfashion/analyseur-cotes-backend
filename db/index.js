@@ -13,7 +13,15 @@ if (!connectionString) {
 // SSL: inutile avec l'adresse interne de Render (meme region), obligatoire avec l'adresse
 // externe (...render.com). Pour un autre fournisseur, le ?sslmode=require de l'adresse
 // s'applique. DATABASE_SSL=true ou false force le choix si besoin.
+//
+// DATABASE_SSL_VERIFY=true: chiffre ET verifie le certificat du serveur de base (protege d'une
+// interception sur le reseau). DATABASE_CA = certificat de l'autorite (format PEM) si le
+// fournisseur utilise une autorite privee. Remarque: un ?sslmode=... dans l'adresse de
+// connexion l'emporte sur ces reglages (le diagnostic de demarrage ecrit le reglage effectif).
 function sslOption(url) {
+  if (process.env.DATABASE_SSL_VERIFY === "true") {
+    return { rejectUnauthorized: true, ...(process.env.DATABASE_CA ? { ca: process.env.DATABASE_CA.replace(/\\n/g, "\n") } : {}) };
+  }
   if (process.env.DATABASE_SSL === "true") return { rejectUnauthorized: false };
   if (process.env.DATABASE_SSL === "false") return false;
   try {

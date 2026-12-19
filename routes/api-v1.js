@@ -7,15 +7,16 @@ const coupons = require("../controllers/couponsController");
 const admin = require("../controllers/adminController");
 const payments = require("../controllers/paymentsController");
 const setup = require("../controllers/setupController");
-const { requireAuth, requireRole } = require("../middleware/auth");
+const account = require("../controllers/accountController");
+const { requireAuth, requireRole, exigerMfaAdmin } = require("../middleware/auth");
 const limits = require("../middleware/limits");
-const { validate, estTexte, courriel, courrielSouple, motDePasse, body } = require("../middleware/validate");
+const { validate, estTexte, courriel, courrielSouple, motDePasse, body, param } = require("../middleware/validate");
 
 // Les controleurs interrogent Postgres de facon asynchrone: une erreur de base est
 // renvoyee au gestionnaire d'erreurs generique de server.js (500 "erreur interne").
 const a = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-const admOnly = [requireAuth, requireRole("administrateur")];
+const admOnly = [requireAuth, requireRole("administrateur"), exigerMfaAdmin];
 const PERIODICITES = ["hebdomadaire", "mensuelle", "trimestrielle"];
 const MOYENS = ["orange_money", "mtn_mobile_money", "carte_bancaire", "paypal"];
 
@@ -30,6 +31,38 @@ router.post(
 );
 router.post("/auth/refresh", limits.renouvellement, validate([estTexte("refreshToken", { min: 20, max: 2000 })]), a(auth.refresh));
 router.post("/auth/logout", requireAuth, a(auth.logout));
+
+// --- Securite du compte: recuperation par courriel, mot de passe, double authentification ---
+router.post("/auth/forgot-password", limits.recuperationIp, validate([courrielSouple()]), limits.recuperationCourriel, a(account.forgotPassword));
+router.post(
+  "/auth/reset-password",
+  limits.reinitialisationIp,
+  validate([estTexte("token", { min: 20, max: 200 }), motDePasse("newPassword"), body("mfaCode").optional().isString().isLength({ max: 20 }).withMessage("code invalide")]),
+  a(account.resetPasswordAvecJeton)
+);
+router.post(
+  "/auth/change-password",
+  limits.compteSensible,
+  requireAuth,
+  validate([estTexte("currentPassword", { min: 1, max: 200 }), motDePasse("newPassword")]),
+  a(account.changePassword)
+);
+router.post("/auth/mfa/setup", limits.compteSensible, requireAuth, a(account.mfaSetup));
+router.post("/auth/mfa/activate", limits.compteSensible, requireAuth, validate([estTexte("code", { min: 6, max: 6 })]), a(account.mfaActivate));
+router.post(
+  "/auth/mfa/verify",
+  limits.mfaIp,
+  validate([estTexte("mfaToken", { min: 20, max: 2000 }), estTexte("code", { min: 6, max: 20 })]),
+  limits.mfaCompte,
+  a(account.mfaVerify)
+);
+router.post(
+  "/auth/mfa/disable",
+  limits.compteSensible,
+  requireAuth,
+  validate([estTexte("password", { min: 1, max: 200 }), estTexte("code", { min: 6, max: 20 })]),
+  a(account.mfaDisable)
+);
 
 // --- Reinitialisation d'un mot de passe par le proprietaire (en-tete x-setup-token) ---
 router.post(
@@ -80,6 +113,21 @@ router.post(
 );
 
 // --- Administration ---
+router.get("/admin/users", ...admOnly, a(admin.listUsers));
+router.put(
+  "/admin/users/:id/role",
+  limits.adminSensible,
+  ...admOnly,
+  validate([param("id").isInt({ min: 1 }).withMessage("id invalide"), body("role").isIn(["visiteur", "abonne", "administrateur"]).withMessage("role invalide")]),
+  a(admin.setUserRole)
+);
+router.put(
+  "/admin/users/:id/status",
+  limits.adminSensible,
+  ...admOnly,
+  validate([param("id").isInt({ min: 1 }).withMessage("id invalide"), body("statut").isIn(["actif", "suspendu"]).withMessage("statut invalide")]),
+  a(admin.setUserStatus)
+);
 router.get("/admin/plans", ...admOnly, a(admin.listPlans));
 router.put(
   "/admin/plans",

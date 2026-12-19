@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const db = require("../db");
 
 // IMPORTANT (exigence EB section 5 "Integrite du tableau de performance"):
@@ -13,12 +14,24 @@ const Coupon = {
         "premier_coup_envoi doit etre dans le futur: un coupon se publie avant le coup d'envoi, jamais apres"
       );
     }
+    const selectionsJson = JSON.stringify(selections);
+    // Empreinte du contenu publie: permet de prouver apres coup qu'un coupon n'a pas ete modifie
+    // (recalcul possible avec Coupon.empreinte). En plus, un declencheur en base interdit tout
+    // UPDATE ou DELETE sur les tables coupons et coupon_results.
+    const hash = Coupon.empreinte({ palierCote, coteCombinee, probabiliteCombinee, selectionsJson, premierCoupEnvoi });
     const row = await db.get(
-      `INSERT INTO coupons (palier_cote, cote_combinee, probabilite_combinee, selections_json, premier_coup_envoi)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [palierCote, coteCombinee, probabiliteCombinee, JSON.stringify(selections), premierCoupEnvoi]
+      `INSERT INTO coupons (palier_cote, cote_combinee, probabilite_combinee, selections_json, premier_coup_envoi, contenu_hash)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [palierCote, coteCombinee, probabiliteCombinee, selectionsJson, premierCoupEnvoi, hash]
     );
     return Coupon.findById(row.id);
+  },
+
+  empreinte({ palierCote, coteCombinee, probabiliteCombinee, selectionsJson, premierCoupEnvoi }) {
+    return crypto
+      .createHash("sha256")
+      .update(JSON.stringify([palierCote, coteCombinee, probabiliteCombinee, selectionsJson, premierCoupEnvoi]))
+      .digest("hex");
   },
 
   async findById(id) {

@@ -1,5 +1,6 @@
 const Coupon = require("../models/Coupon");
 const Subscription = require("../models/Subscription");
+const AdminSettings = require("../models/AdminSettings");
 
 const AVERTISSEMENT_ESPERANCE_NEGATIVE =
   "Les paris sportifs ont une esperance negative: la marge du bookmaker fait qu'en moyenne, " +
@@ -40,6 +41,7 @@ async function performanceHistory(req, res) {
 async function publishCoupon(req, res) {
   try {
     const coupon = await Coupon.publish(req.body);
+    await AdminSettings.logAction(req.user.sub, "coupon_publie", { couponId: coupon.id, palier: coupon.palier_cote, contenu_hash: coupon.contenu_hash });
     return res.status(201).json({ coupon });
   } catch (e) {
     return res.status(400).json({ error: e.message });
@@ -50,6 +52,7 @@ async function recordResult(req, res) {
   const { couponId, gagne } = req.body;
   try {
     await Coupon.recordResult(couponId, gagne);
+    await AdminSettings.logAction(req.user.sub, "coupon_resultat_enregistre", { couponId, gagne: !!gagne });
     return res.json({ enregistre: true });
   } catch (e) {
     return res.status(409).json({ error: e.message }); // 409: deja enregistre, pas modifiable

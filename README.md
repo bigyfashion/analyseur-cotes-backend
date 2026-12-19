@@ -203,3 +203,12 @@ npm start                   # API sur http://localhost:3001
 - Ne modifie ni ne supprime jamais un coupon publié ou un résultat enregistré.
 - N'active jamais un moyen de paiement ni un abonnement sans vérification
   réelle (clés présentes, signature de webhook valide).
+
+
+## Phase 2 securite (26.4.0)
+Nouveautes: recuperation de compte par courriel (jeton aleatoire, usage unique, 30 min), notification de changement de mot de passe,
+changement de mot de passe, double authentification TOTP (obligatoire pour les routes admin avec `ADMIN_MFA_REQUIRED=true`), suspension de comptes
+et changement de role avec effet immediat, limites de debit en base (survivent aux redemarrages), `Cache-Control: no-store` sur l'API, coupons non modifiables
+(declencheurs + empreinte), diagnostic de demarrage (chiffrement et certificat de la base, privileges du compte), alertes par webhook, sauvegarde/restauration.
+Voir `docs/` (ROLLBACK, MOINDRE_PRIVILEGE, LIMITES_DE_DEBIT, ARCHITECTURE_ODDS_API, COOKIES_CORS_CSRF) et `.env.example` pour les variables.
+Scripts: `scripts/backup.sh`, `scripts/restore-test.sh`, `scripts/reset-mfa.js`, `scripts/reset-password.js`, `npm run init-db`.

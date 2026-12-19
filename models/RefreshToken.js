@@ -7,17 +7,18 @@ const GRACE_SECONDES = 20; // deux onglets qui renouvellent en meme temps ne son
 const RefreshToken = {
   newJti: () => crypto.randomBytes(24).toString("hex"),
 
-  async create(jti, userId) {
+  // mfa: 1 si la session a passe le 2e facteur (conserve a chaque renouvellement)
+  async create(jti, userId, mfa = 0) {
     await db.query(
-      `INSERT INTO refresh_tokens (jti, user_id, expires_at)
-       VALUES ($1, $2, to_char((now() AT TIME ZONE 'UTC') + make_interval(days => $3), 'YYYY-MM-DD HH24:MI:SS'))`,
-      [jti, userId, DUREE_JOURS]
+      `INSERT INTO refresh_tokens (jti, user_id, expires_at, mfa)
+       VALUES ($1, $2, to_char((now() AT TIME ZONE 'UTC') + make_interval(days => $3), 'YYYY-MM-DD HH24:MI:SS'), $4)`,
+      [jti, userId, DUREE_JOURS, mfa ? 1 : 0]
     );
   },
 
   async find(jti) {
     return db.get(
-      `SELECT jti, user_id, expires_at, used_at,
+      `SELECT jti, user_id, expires_at, used_at, mfa,
               (used_at IS NOT NULL AND used_at > to_char((now() AT TIME ZONE 'UTC') - make_interval(secs => $2), 'YYYY-MM-DD HH24:MI:SS')) AS dans_la_grace,
               (expires_at <= horodatage_utc()) AS expire
        FROM refresh_tokens WHERE jti = $1`,

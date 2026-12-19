@@ -6,9 +6,11 @@ const cors = require("cors");
 const { initSchema } = require("./db/init");
 const apiV1 = require("./routes/api-v1");
 const limits = require("./middleware/limits");
-const { purger, logSecurite } = require("./services/securityLog");
+const { purger } = require("./services/securityLog");
+const mailer = require("./services/mailer");
+const { diagnostic } = require("./db/diagnostic");
 
-const VERSION = "26.3.2";
+const VERSION = "26.4.0";
 const app = express();
 app.set("trust proxy", 1);
 
@@ -59,9 +61,17 @@ app.use(
   })
 );
 
+// Aucune reponse de l'API ne doit etre conservee par un navigateur partage, un proxy ou un cache
+// (comptes, abonnements, coupons reserves): reponses marquees "no-store".
+app.use("/api", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  res.set("Pragma", "no-cache");
+  next();
+});
+
 app.use("/api/v1", apiV1);
 
-app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: VERSION }));
+app.get("/api/v1/health", (req, res) => res.json({ ok: true, version: VERSION, recuperationCourriel: mailer.configure() }));
 
 // Gestionnaire d'erreurs generique: ne jamais renvoyer une stack trace au client.
 app.use((err, req, res, next) => {
@@ -77,9 +87,15 @@ const PORT = process.env.PORT || 3001;
 if (require.main === module) {
   // Applique le schema a chaque demarrage (idempotent, sans jamais effacer de donnees),
   // puis ouvre le port. Sans base joignable, le service s'arrete avec un message clair.
-  initSchema()
+  const prepare = process.env.SKIP_SCHEMA_INIT === "true" ? require("./db").query("SELECT 1") : initSchema();
+  prepare
     .then(async () => {
       await purger();
+      setInterval(purger, 6 * 60 * 60 * 1000).unref(); // purge reguliere (journal, compteurs, jetons expires)
+      await diagnostic();
+      if (!mailer.configure()) {
+        console.warn(JSON.stringify({ niveau: "ALERTE", event: "courriel_non_configure", message: "SMTP_HOST/MAIL_FROM absents: la recuperation de compte par courriel est inactive." }));
+      }
       app.listen(PORT, () => console.log(`API v1 ${VERSION} sur http://localhost:${PORT}`));
     })
     .catch((err) => {

@@ -14,18 +14,26 @@ if (process.env.NODE_ENV !== "test" && (!JWT_SECRET || JWT_SECRET.length < 32)) 
   process.exit(1);
 }
 
-function signAccessToken(user) {
-  return jwt.sign({ sub: user.id, type: "access", tv: user.token_version }, JWT_SECRET, {
+// mfa=1: la session a passe la double authentification (exigee pour les routes d'administration
+// d'un compte qui l'a activee).
+function signAccessToken(user, mfa = 0) {
+  return jwt.sign({ sub: user.id, type: "access", tv: user.token_version, mfa: mfa ? 1 : 0 }, JWT_SECRET, {
     algorithm: ALGO,
     expiresIn: "15m", // duree de vie courte
   });
 }
 
-function signRefreshToken(user, jti) {
-  return jwt.sign({ sub: user.id, type: "refresh", tv: user.token_version, jti }, JWT_SECRET, {
+function signRefreshToken(user, jti, mfa = 0) {
+  return jwt.sign({ sub: user.id, type: "refresh", tv: user.token_version, jti, mfa: mfa ? 1 : 0 }, JWT_SECRET, {
     algorithm: ALGO,
     expiresIn: "7d",
   });
+}
+
+// Jeton intermediaire (5 minutes) delivre apres un mot de passe correct, quand le compte exige un
+// 2e facteur. Il ne donne acces a aucune route: il ne sert qu'a /auth/mfa/verify.
+function signMfaToken(user) {
+  return jwt.sign({ sub: user.id, type: "mfa", tv: user.token_version }, JWT_SECRET, { algorithm: ALGO, expiresIn: "5m" });
 }
 
 function verifyToken(token) {
@@ -48,11 +56,18 @@ async function requireAuth(req, res, next) {
   // Un jeton de renouvellement ne donne pas acces aux routes.
   if (payload.type !== "access") return res.status(401).json({ error: "jeton invalide ou expire" });
   try {
-    const user = await db.get("SELECT id, email, role, token_version FROM users WHERE id = $1", [payload.sub]);
+    const user = await db.get(
+      "SELECT id, email, role, token_version, statut_compte, mfa_active FROM users WHERE id = $1",
+      [payload.sub]
+    );
     if (!user || user.token_version !== payload.tv) {
       return res.status(401).json({ error: "jeton invalide ou expire" });
     }
-    req.user = { sub: user.id, role: user.role, email: user.email };
+    // Un compte suspendu perd l'acces immediatement, meme avec un jeton encore valide.
+    if (user.statut_compte !== "actif") {
+      return res.status(403).json({ error: "compte suspendu", code: "compte_suspendu" });
+    }
+    req.user = { sub: user.id, role: user.role, email: user.email, mfa: payload.mfa === 1, mfaActive: !!user.mfa_active };
     next();
   } catch (e) {
     next(e);
@@ -70,4 +85,17 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { signAccessToken, signRefreshToken, verifyToken, requireAuth, requireRole };
+// Routes d'administration: si le compte a active la double authentification, la session doit l'avoir
+// passee. Avec ADMIN_MFA_REQUIRED=true, un administrateur sans 2e facteur n'a plus acces qu'a la
+// configuration de son 2e facteur (routes /auth/mfa/*, qui n'utilisent pas ce controle).
+function exigerMfaAdmin(req, res, next) {
+  if (req.user.mfaActive && !req.user.mfa) {
+    return res.status(403).json({ error: "double authentification requise", code: "mfa_requise" });
+  }
+  if (process.env.ADMIN_MFA_REQUIRED === "true" && !req.user.mfaActive) {
+    return res.status(403).json({ error: "active d'abord la double authentification de ton compte", code: "mfa_a_configurer" });
+  }
+  next();
+}
+
+module.exports = { signAccessToken, signRefreshToken, signMfaToken, verifyToken, requireAuth, requireRole, exigerMfaAdmin };

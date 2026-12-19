@@ -1,0 +1,25 @@
+exec(open('/tmp/audtests/t5.py').read().split("# --- Preparation")[0])
+from playwright.sync_api import sync_playwright
+sh("pkill -f 'node server.js'; pkill -f serve13.py"); time.sleep(1)
+APP="/tmp/old2632"
+start(3070,name="OLD")   # ancien serveur 26.3.2 sur la base deja migree en 26.4.0 (scenario de retour arriere)
+web=subprocess.Popen(["python3","/tmp/serve13.py"],preexec_fn=os.setsid); time.sleep(1)
+c,j,_,_=call("GET","/health"); chk("ancien serveur demarre sur la base migree", j.get("version")=="26.3.2", j)
+with sync_playwright() as p:
+    b=p.chromium.launch(); ctx=b.new_context(service_workers="block")
+    ctx.add_init_script("try{localStorage.setItem('cotes20.backend','http://localhost:3070/api/v1')}catch(e){}")
+    pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
+    pg.goto("http://localhost:8099/index.html"); pg.wait_for_timeout(700)
+    em=f"compat{int(time.time())}@exemple.com"
+    pg.click("#tab-reg"); pg.fill("#a-email",em); pg.fill("#a-pw","MotDePasse-12345"); pg.click("#a-btn"); pg.wait_for_timeout(2500)
+    chk("site 26.13 + serveur 26.3.2: inscription et entree dans l'app", pg.evaluate("getComputedStyle(document.getElementById('app')).display")!="none")
+    pg.click("#t-plus"); pg.wait_for_timeout(1200)
+    chk("onglet Plus (compte, performance) sans erreur", "Courriel" in pg.evaluate("document.getElementById('acct-body').innerText") and errs==[], errs)
+    pg.evaluate("logout()"); pg.wait_for_timeout(500); pg.click("#tab-log"); pg.fill("#a-email",em); pg.click("#a-forgot a"); pg.wait_for_timeout(1500)
+    chk("mot de passe oublie: repli clair quand le serveur n'a pas la recuperation", "pas encore activée" in pg.evaluate("document.getElementById('a-msg').textContent"), pg.evaluate("document.getElementById('a-msg').textContent"))
+    pg.fill("#a-pw","MotDePasse-12345"); pg.click("#a-btn"); pg.wait_for_timeout(2000)
+    chk("reconnexion", pg.evaluate("getComputedStyle(document.getElementById('app')).display")!="none")
+    chk("aucune erreur JavaScript", errs==[], errs)
+    b.close()
+os.killpg(os.getpgid(web.pid),signal.SIGTERM); stop("OLD")
+print(f"== COMPAT: {sum(RES)}/{len(RES)} ==")
