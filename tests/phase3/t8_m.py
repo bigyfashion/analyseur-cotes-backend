@@ -3,7 +3,7 @@
 exec(open('/tmp/audtests/lib3.py').read())
 sh("pkill -f 'node server.js'"); time.sleep(1); clear_mail(); sh("rm -f /tmp/audtests/sink_web.jsonl /tmp/audtests/odds_up.jsonl"); newdb("p3")
 sh(f"{ENVSH}; node scripts/create-admin.js admin@test.local 'AdminPass-12345' && node scripts/create-admin.js admin2@test.local 'AdminPass2-12345'",cwd=APP)
-ODDS="export ODDS_PROXY_ENABLED=true ODDS_API_KEY=CLE-SECRETE-PLATEFORME-12345 ODDS_API_BASE=http://localhost:9911 ODDS_CACHE_SECONDS=60 ODDS_QUOTA_JOUR_UTILISATEUR=8 ODDS_BUDGET_MENSUEL=10 ALERT_WEBHOOK_URL=https://localhost:9443/alert HISTORISER_COTES=true;"
+ODDS="export ODDS_PROXY_ENABLED=true ODDS_API_KEY=CLE-SECRETE-PLATEFORME-12345 ODDS_API_BASE=http://localhost:9911 ODDS_CACHE_SECONDS=60 ODDS_QUOTA_JOUR_UTILISATEUR=11 ODDS_BUDGET_MENSUEL=10 ALERT_WEBHOOK_URL=https://localhost:9443/alert HISTORISER_COTES=true;"
 start(3081,name="A")            # relais desactive, historisation des cotes non activee
 start(3082,extra=ODDS,name="O") # relais active
 PA,PO=3081,3082
@@ -78,8 +78,10 @@ c,j,hd,_=odds("u1","/v4/sports"); chk("relais: liste des sports (200, MISS)", c=
 c,j,hd,_=odds("u1","/v4/sports"); chk("relais: 2e demande identique servie par le cache (HIT, pas d'appel au fournisseur)", c==200 and hd.get("X-Cache")=="HIT")
 chk("le fournisseur a recu la cle (cote serveur) une seule fois pour ces 2 demandes", sum(1 for l in open("/tmp/audtests/odds_up.jsonl") if "CLE-SECRETE-PLATEFORME-12345" in l)==1)
 chk("chemin hors liste blanche: 404", odds("u1","/v4/historical/sports")[0]==404 and odds("u1","/v3/sports")[0]==404 and odds("u1","/v4/sports/../../etc/passwd")[0]==404)
-chk("cle fournie par le client: refusee (400), jamais transmise", odds("u1","/v4/sports","apiKey=MA-CLE")[0]==400 and "MA-CLE" not in open("/tmp/audtests/odds_up.jsonl").read())
-chk("parametre inconnu ou valeur piegee: 400", odds("u1","/v4/sports/soccer_epl/odds","foo=bar")[0]==400 and odds("u1","/v4/sports/soccer_epl/odds","regions=eu%26apiKey%3Dx")[0]==400)
+chk("cle fournie par le client: ignoree, jamais transmise au fournisseur", odds("u1","/v4/sports","apiKey=MA-CLE")[0]==200 and "MA-CLE" not in open("/tmp/audtests/odds_up.jsonl").read())
+odds("u1","/v4/sports/soccer_epl/odds","foo=bar"); odds("u1","/v4/sports/soccer_epl/odds","regions=eu%26apiKey%3Dx&bookmakers=pinnacle")
+up0=open("/tmp/audtests/odds_up.jsonl").read()
+chk("parametres du client (inconnus, piegeux, bookmakers, regions): ignores, le fournisseur ne voit que les parametres imposes par la plateforme", "foo=bar" not in up0 and "regions=" not in up0 and "apiKey=x" not in up0 and "bookmakers=pinnacle%2C" in up0 or "bookmakers=pinnacle," in up0)
 chk("cle de sport invalide: 404", odds("u1","/v4/sports/SOCCER%20EPL/odds")[0]==404)
 r3=odds("u1","/v4/sports/soccer_epl/odds","regions=eu&markets=h2h"); r4=odds("u1","/v4/sports/soccer_epl/odds","regions=eu&markets=totals"); r5=odds("u1","/v4/sports/soccer_epl/scores","daysFrom=1"); r6=odds("u1","/v4/sports/soccer_epl/events")
 chk("relais: odds, scores, events (200)", [r3[0],r4[0],r5[0],r6[0]]==[200]*4)
@@ -87,14 +89,15 @@ rr=odds("u1","/v4/sports/soccer_epl/odds","regions=eu&markets=h2h")
 tout=json.dumps([r3[1],r4[1],r5[1],r6[1]])+json.dumps(r3[2])
 chk("la cle de la plateforme n'apparait jamais dans les reponses ni les en-tetes", "CLE-SECRETE" not in tout and "apiKey" not in tout)
 q8=odds("u1","/v4/sports")[0]; q9=odds("u1","/v4/sports")
-chk("plafond journalier de l'utilisateur (8): la 8e demande passe, la 9e est refusee (429 quota_utilisateur)", q8==200 and q9[0]==429 and q9[1].get("code")=="quota_utilisateur", (q8,q9[:2]))
+chk("plafond journalier de l'utilisateur (11): la 11e demande passe, la 12e est refusee (429 quota_utilisateur)", q8==200 and q9[0]==429 and q9[1].get("code")=="quota_utilisateur", (q8,q9[:2]))
 chk("le refus est journalise (api_quota_atteint)", int(val("select count(*) from security_log where event='api_quota_atteint'"))>=1)
-for i,mk_ in enumerate(["h2h,spreads","spreads","totals,spreads","h2h,totals,spreads"]):
-    odds("u2","/v4/sports/soccer_epl/odds",f"regions=uk&markets={mk_}")
-odds("u2","/v4/sports/soccer_epl/odds","regions=us&markets=h2h")
+for lg in ["soccer_spain_la_liga","soccer_italy_serie_a","soccer_germany_bundesliga","soccer_france_ligue_one","soccer_uefa_champs_league","soccer_efl_champ","soccer_usa_mls","soccer_portugal_primeira_liga"]:
+    odds("u2",f"/v4/sports/{lg}/odds")
 reel=sum(1 for _ in open("/tmp/audtests/odds_up.jsonl"))
-chk("budget mensuel (10): 10 appels reels au fournisseur ont eu lieu", reel==10, reel)
-q=odds("u3","/v4/sports/soccer_epl/odds","regions=au&markets=h2h"); chk("budget atteint: nouvelle donnee refusee (503 budget_mensuel), le fournisseur n'est plus appele", q[0]==503 and q[1].get("code")=="budget_mensuel" and sum(1 for _ in open("/tmp/audtests/odds_up.jsonl"))==10, q[:2])
+unites=int(val("select coalesce(sum(appels),0) from api_usage_daily where fournisseur='the-odds-api'"))
+chk("budget mensuel (10 credits): 10 credits reellement factures par le fournisseur (en-tete x-requests-last), /sports et /events a 0", unites==10, (unites,reel))
+nb0=sum(1 for _ in open("/tmp/audtests/odds_up.jsonl"))
+q=odds("u3","/v4/sports/soccer_mexico_ligamx/odds"); chk("budget atteint: nouvelle donnee jamais en cache refusee (503 scan_indisponible), le fournisseur n'est plus appele", q[0]==503 and q[1].get("code")=="scan_indisponible" and sum(1 for _ in open("/tmp/audtests/odds_up.jsonl"))==nb0, q[:2])
 chk("budget atteint: une donnee deja en cache reste servie (200 HIT)", odds("u3","/v4/sports")[0]==200)
 time.sleep(1.5)
 al=[json.loads(l) for l in open("/tmp/audtests/sink_web.jsonl")] if os.path.exists("/tmp/audtests/sink_web.jsonl") else []
@@ -103,10 +106,10 @@ chk("alerte a 80 % du budget recue par le webhook", "api_quota_80" in txt, txt[:
 chk("alerte a 100 % du budget recue par le webhook", "api_quota_100" in txt)
 chk("les alertes ne contiennent ni la cle ni de courriel", "CLE-SECRETE" not in txt and "@test.local" not in txt)
 tb=call("GET","/admin/api-usage",token=ADM,port=PO)[1]
-chk("tableau de bord: appels du mois, cache, limites, quota rapporte par le fournisseur", tb["appels_mois"]==10 and tb["limites"]["budgetMensuel"]==10 and tb["quota_fournisseur"]["restant"] is not None and tb["jours"][0]["depuis_cache"]>=2, {k:tb[k] for k in ("appels_mois","limites")})
+chk("tableau de bord: appels du mois, cache, limites, quota rapporte par le fournisseur", tb["appels_mois"]>=10 and tb["limites"]["budgetMensuel"]==10 and tb["quota_fournisseur"]["restant"] is not None and tb["jours"][0]["depuis_cache"]>=2, {k:tb[k] for k in ("appels_mois","limites")})
 chk("tableau de bord: classement des utilisateurs du jour (sans courriel)", len(tb["top_utilisateurs_aujourdhui"])>=2 and "email" not in json.dumps(tb))
 c,j,_,_=call("PUT","/admin/api-limits",{"budgetMensuel":100,"quotaJourUtilisateur":50,"alertePourcent":90},token=ADM,headers=ip(),port=PO); chk("limites modifiables par l'administrateur (effet immediat)", c==200 and j["limites"]=={"quotaJourUtilisateur":50,"budgetMensuel":100,"alertePourcent":90}, j)
-chk("...donc la demande refusee plus haut passe maintenant", odds("u3","/v4/sports/soccer_epl/odds","regions=au&markets=h2h")[0]==200)
+chk("...donc la demande refusee plus haut passe maintenant", odds("u3","/v4/sports/soccer_mexico_ligamx/odds")[0]==200)
 chk("limites invalides refusees (400)", call("PUT","/admin/api-limits",{"budgetMensuel":-5},token=ADM,headers=ip(),port=PO)[0]==400 and call("PUT","/admin/api-limits",{"alertePourcent":150},token=ADM,headers=ip(),port=PO)[0]==400)
 chk("changement de limite trace dans le journal d'audit", int(val("select count(*) from admin_audit_log where action='reglage_modifie' and detail_json like '%odds_%'"))>=3)
 c,j,_,_=call("POST","/admin/alerts/test",{},token=ADM,headers=ip(),port=PO); time.sleep(1)

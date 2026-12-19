@@ -9,6 +9,6 @@ export SMTP_HOST=localhost SMTP_PORT=2525 MAIL_FROM="Analyseur <noreply@test.loc
 node db/init.js >/dev/null && node scripts/create-admin.js admin@test.local 'AdminPass-12345' >/dev/null
 nohup node server.js > /tmp/audtests/srv_t2.log 2>&1 &
 sleep 4
-sed "s/26\.4\.0/26.5.0/g" /tmp/audtests/t2.py > /tmp/audtests/t2_p3.py
+sed "s/26\.4\.0/26.6.0/g" /tmp/audtests/t2.py > /tmp/audtests/t2_p3.py
 python3 /tmp/audtests/t2_p3.py
 pkill -f "node server.js"

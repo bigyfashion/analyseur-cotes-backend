@@ -11,7 +11,7 @@ const mailer = require("./services/mailer");
 const verification = require("./services/verificationCourriel");
 const { diagnostic } = require("./db/diagnostic");
 
-const VERSION = "26.5.0";
+const VERSION = "26.6.0";
 const app = express();
 app.set("trust proxy", 1);
 
@@ -43,6 +43,7 @@ app.use(
     origin: origines.includes("*") ? "*" : origines,
     methods: ["GET", "POST", "PUT", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "x-setup-token"],
+    exposedHeaders: ["X-Donnees-Age", "X-Cache"],
     maxAge: 600,
   })
 );

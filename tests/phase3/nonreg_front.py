@@ -62,7 +62,7 @@ def run(root,label):
         out=pg.evaluate(JS); b.close()
     json.dump(json.loads(out),open(f"/tmp/audtests/nonreg_{label}.json","w"),indent=0,sort_keys=True); return json.loads(out),errs
 try:
-    A,ea=run("/home/claude/work/v11/pwa","v11"); B,eb=run("/home/claude/work/v14/pwa","v14")
+    A,ea=run("/home/claude/work/v11/pwa","v11"); B,eb=run("/home/claude/work/v15/pwa","v15")
 finally:
     os.killpg(os.getpgid(web.pid),signal.SIGTERM)
 res=[]

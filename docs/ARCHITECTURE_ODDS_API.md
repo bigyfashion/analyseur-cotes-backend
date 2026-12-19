@@ -25,3 +25,8 @@ Cout: les credits du forfait fournisseur deviennent une charge d'exploitation; i
 ## Recommandation
 Option B pour commercialiser, en gardant l'option A comme mode "avance" facultatif. Les relais Netlify `/oddsapi` disparaissent alors
 (le site n'appelle plus que notre serveur), ce qui ferme aussi le relais ouvert restant. A planifier comme un lot distinct (environ 1 a 2 jours de travail + tests de charge).
+
+
+---
+## Mise a jour 26.6.0: option B devenue « scan central »
+Le relais decrit ci-dessus partage desormais ses reponses entre tous les utilisateurs, regroupe les appels identiques, impose les parametres de cout, sert les dernieres donnees connues en cas de panne et compte les credits reellement factures. Voir docs/SCAN_CENTRAL.md.

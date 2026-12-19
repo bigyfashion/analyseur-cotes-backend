@@ -9,7 +9,7 @@ chk("migrations 001 et 002 appliquees sur base neuve", "2 migration" in r.stdout
 
 # ---------- Demarrage A: verification NON demandee (comportement de la production actuelle)
 start(3081,name="A")
-c,j,_,_=call("GET","/health",port=3081); chk("health: version 26.5.0, verification desactivee", j.get("version")=="26.5.0" and j.get("verificationCourriel")=="desactivee", j)
+c,j,_,_=call("GET","/health",port=3081); chk("health: version 26.6.0, verification desactivee", j.get("version")=="26.6.0" and j.get("verificationCourriel")=="desactivee", j)
 c,u,_,_=call("POST","/auth/register",{"email":"ancien@test.local","password":"Ancien-12345!"},headers=ip(),port=3081); chk("sans verification: inscription 201 avec jetons (inchange)", c==201 and "accessToken" in u, c)
 c,j,_,_=call("POST","/auth/register",{"email":"ancien@test.local","password":"Autre-12345!!"},headers=ip(),port=3081); chk("sans verification: doublon 409 (inchange, documente)", c==409, c)
 chk("compte cree sans verification: courriel marque 'non_exigee'", val("select courriel_verifie_via from users where email='ancien@test.local'")=="non_exigee")

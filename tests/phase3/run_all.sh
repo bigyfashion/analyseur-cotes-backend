@@ -16,11 +16,13 @@ run t8_k python3 t8_k.py
 run t8_j python3 t8_j.py
 run t8_j2 python3 t8_j2.py
 run t8_m python3 t8_m.py
+run t8_p python3 t8_p.py
 run t8_n python3 t8_n.py
 run t8_o python3 t8_o.py
 run front14 python3 front14.py
+run front15 python3 front15.py
 run nonreg_front python3 nonreg_front.py
 run nonreg_srv python3 nonreg_srv.py
-python3 /home/claude/work/v14/outils/verifier-site.py /home/claude/work/v14/pwa > final_site.log 2>&1; echo "site exit=$?"
+python3 /home/claude/work/v15/outils/verifier-site.py /home/claude/work/v15/pwa > final_site.log 2>&1; echo "site exit=$?"
 pkill -f "node server.js"; pkill -f serveweb.py
 echo FINI > final_FINI

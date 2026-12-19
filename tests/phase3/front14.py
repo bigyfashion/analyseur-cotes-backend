@@ -1,10 +1,10 @@
-# Phase 3, lot L: site v26.14 avec Service Worker REELLEMENT actif, flux de verification, mot de passe a renouveler,
+# Phase 3, lot L: site v26.15 avec Service Worker REELLEMENT actif, flux de verification, mot de passe a renouveler,
 # maintenance, administration, deconnexion / changement de compte / abonnement expire, contenu des caches, migrations.
 exec(open('/tmp/audtests/lib3.py').read())
 from playwright.sync_api import sync_playwright
 sh("pkill -f 'node server.js'; pkill -f serveweb.py"); time.sleep(1); clear_mail(); newdb("p3")
 sh(f"{ENVSH}; node scripts/create-admin.js admin@test.local 'AdminPass-12345'",cwd=APP)
-V14="/home/claude/work/v14/pwa"
+V14="/home/claude/work/v15/pwa"
 def webroot(p): open("/tmp/audtests/webroot.txt","w").write(p)
 webroot(V14)
 web=subprocess.Popen(["python3","/tmp/audtests/serveweb.py"],preexec_fn=os.setsid); time.sleep(1)
@@ -31,8 +31,8 @@ with sync_playwright() as p:
     pg.add_init_script("document.addEventListener('securitypolicyviolation',e=>{(window.__viol=window.__viol||[]).push(e.violatedDirective+' '+e.blockedURI)})")
     pg.goto(BASE); attendre_sw(pg); pg.reload(); pg.wait_for_timeout(800)
     chk("Service Worker actif et controle la page", T(pg,"!!navigator.serviceWorker.controller"))
-    chk("version v26.14 affichee", T(pg,"document.getElementById('ver').textContent")=="v26.14")
-    ci=caches_info(pg); chk("un seul cache, nomme cotes20-v26-14, avec les fichiers du site seulement", list(ci)==["cotes20-v26-14"] and all(u.startswith("http://localhost:8099/") for u in ci["cotes20-v26-14"]), list(ci))
+    chk("version v26.15 affichee", T(pg,"document.getElementById('ver').textContent")=="v26.15")
+    ci=caches_info(pg); chk("un seul cache, nomme cotes20-v26-15, avec les fichiers du site seulement", list(ci)==["cotes20-v26-15"] and all(u.startswith("http://localhost:8099/") for u in ci["cotes20-v26-15"]), list(ci))
     names=json.loads(T(pg,"JSON.stringify(ACTION_NAMES.filter(n=>!ACTIONS[n]))")); chk("toutes les actions de la liste blanche existent", names==[], names)
     # ---- inscription avec verification
     em=f"nouveau{int(time.time())}@exemple.com"; PW="MotDePasse-12345"
@@ -156,7 +156,7 @@ with sync_playwright() as p:
         chk(f"migration depuis {label}: ancien site actif avec son cache ({cache_old}) et connexion ouverte", had==[cache_old] and etat(q,"app")!="none", had)
         webroot(V14); q.reload(); q.wait_for_timeout(1500); q.reload(); q.wait_for_timeout(1500)
         now=list(caches_info(q))
-        chk(f"migration depuis {label}: nouvelle version affichee, ancien cache supprime, nouveau cache seul", T(q,"document.getElementById('ver').textContent")=="v26.14" and now==["cotes20-v26-14"], (now,T(q,"document.getElementById('ver').textContent")))
+        chk(f"migration depuis {label}: nouvelle version affichee, ancien cache supprime, nouveau cache seul", T(q,"document.getElementById('ver').textContent")=="v26.15" and now==["cotes20-v26-15"], (now,T(q,"document.getElementById('ver').textContent")))
         chk(f"migration depuis {label}: session et reglages conserves (toujours connecte, cle locale et onglet gardes)", etat(q,"app")!="none" and T(q,"localStorage.getItem('cotes20.apikey')")=="CLE-LOCALE-DE-TEST" and T(q,"localStorage.getItem('cotes20.view')")=="analyse")
         chk(f"migration depuis {label}: appel d'API authentifie fonctionnel (jetons compatibles)", T(q,"api('/subscriptions/me').then(r=>r.status)")==200)
         chk(f"migration depuis {label}: aucune erreur JavaScript", e2==[], e2)
@@ -164,8 +164,8 @@ with sync_playwright() as p:
     # ---------- Hors ligne (le cache sert les fichiers du site, jamais de donnees de compte)
     c3=newctx(b); r=c3.new_page(); r.goto(BASE); attendre_sw(r); r.reload(); r.wait_for_timeout(800)
     c3.set_offline(True); r.reload(); r.wait_for_timeout(1200)
-    chk("hors ligne: la page se charge depuis le cache du Service Worker", T(r,"document.getElementById('ver') && document.getElementById('ver').textContent")=="v26.14")
+    chk("hors ligne: la page se charge depuis le cache du Service Worker", T(r,"document.getElementById('ver') && document.getElementById('ver').textContent")=="v26.15")
     c3.set_offline(False); c3.close()
     b.close()
 os.killpg(os.getpgid(web.pid),signal.SIGTERM); stop("F")
-sys.exit(0 if summary("FRONT v26.14") else 1)
+sys.exit(0 if summary("FRONT v26.15") else 1)

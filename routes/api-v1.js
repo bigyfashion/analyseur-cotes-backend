@@ -120,6 +120,7 @@ router.post(
 );
 
 // Relais serveur des cotes (desactive tant que ODDS_PROXY_ENABLED n'est pas "true"): voir docs/ARCHITECTURE_ODDS_API.md
+router.get("/odds-config", odds.configPublique);
 router.get("/odds/*", limits.relaisCotes, requireAuth, a(odds.relais));
 
 // --- Administration ---

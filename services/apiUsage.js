@@ -12,19 +12,21 @@ const entier = (v, defaut) => {
 
 async function limites() {
   return {
-    quotaJourUtilisateur: entier(await AppSettings.get("odds_quota_jour_utilisateur"), entier(process.env.ODDS_QUOTA_JOUR_UTILISATEUR, 200)),
+    quotaJourUtilisateur: entier(await AppSettings.get("odds_quota_jour_utilisateur"), entier(process.env.ODDS_QUOTA_JOUR_UTILISATEUR, 3000)),
     budgetMensuel: entier(await AppSettings.get("odds_budget_mensuel"), entier(process.env.ODDS_BUDGET_MENSUEL, 450)),
     alertePourcent: Math.min(99, Math.max(1, entier(await AppSettings.get("odds_alerte_pourcent"), 80))),
   };
 }
 
-async function compter({ userId, fournisseur, pointAcces, depuisCache }) {
+// appels = credits reellement factures par le fournisseur (budget de la plateforme); depuis_cache = requetes servies
+// sans debiter de credit (memoire partagee ou appel gratuit /sports, /events). Les deux comptent pour le plafond par utilisateur.
+async function compter({ userId, fournisseur, pointAcces, depuisCache, unites = 1 }) {
   await db.query(
     `INSERT INTO api_usage_daily (jour, utilisateur_cle, fournisseur, point_acces, appels, depuis_cache)
      VALUES ((now() AT TIME ZONE 'UTC')::date, $1, $2, $3, $4, $5)
      ON CONFLICT (jour, utilisateur_cle, fournisseur, point_acces)
      DO UPDATE SET appels = api_usage_daily.appels + $4, depuis_cache = api_usage_daily.depuis_cache + $5`,
-    [userId || 0, fournisseur, pointAcces, depuisCache ? 0 : 1, depuisCache ? 1 : 0]
+    [userId || 0, fournisseur, pointAcces, depuisCache ? 0 : unites, depuisCache || unites === 0 ? 1 : 0]
   );
 }
 
