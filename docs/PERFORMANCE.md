@@ -3,9 +3,9 @@
 ## Mesures (machine de test a 2 coeurs, Node 22, cout bcrypt 12)
 | Implementation | Hachage | Connexions simultanees (6) | Reactivite de /health pendant la charge |
 |---|---|---|---|
-| bcryptjs (defaut) | environ 343 ms | 2,8 par seconde | mediane 271 ms, maximum 713 ms |
-| module natif `bcrypt` | environ 275 ms | 6,4 par seconde | mediane 2 ms, maximum 8 ms |
-Detail: `bench_bcrypt.json` et `bench_login.json`. Les hachages sont compatibles dans les deux sens (`$2a$` et `$2b$`).
+| bcryptjs (defaut) | environ 343 ms | 2,9 par seconde | mediane 475 ms, maximum 744 ms |
+| module natif `bcrypt` | environ 275 ms | 6,6 par seconde | mediane 2 ms, maximum 7 ms |
+Detail: `tests/phase3/bench_bcrypt.json` et `bench_login.json` (les valeurs varient un peu d'une execution a l'autre). Les hachages sont compatibles dans les deux sens (`$2a$` et `$2b$`).
 bcryptjs bloque la boucle d'evenements pendant le calcul: sous charge de connexions, tout le reste du serveur attend.
 Option `BCRYPT_IMPL=native` (module a installer, retour automatique a bcryptjs s'il est absent). Le cout 12 n'est jamais abaisse.
 
